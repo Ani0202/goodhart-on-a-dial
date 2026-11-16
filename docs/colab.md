@@ -6,7 +6,7 @@ from parameter counts (`python -m goodhart.colab.storage`).
 
 ## One-time setup (each account)
 1. Colab secrets (key icon), with notebook access enabled:
-   - `HF_TOKEN`: a Hugging Face read token.
+   - `HF_TOKEN` (optional; all models and data are public): a Hugging Face read token.
    - `GITHUB_TOKEN`: a fine-grained, read-only token for `Ani0202/goodhart-on-a-dial`.
 2. Drive layout is created automatically under `MyDrive/goodhart/`:
 ```

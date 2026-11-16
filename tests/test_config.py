@@ -57,7 +57,8 @@ def test_scale_rewards_modes() -> None:
 
 def test_main_run_refuses_unset() -> None:
     cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml", {"run": {"status": "main", "seed": 0}})
-    assert "training.loss_type" in relevant_unset(cfg)
+    assert "error.marker.name" in relevant_unset(cfg)  # pending the pilot
+    assert "training.loss_type" not in relevant_unset(cfg)  # accepted 2026-11-16 (docs/decisions.md)
     with pytest.raises(ValueError, match="UNSET"):
         validate_for_status(cfg)
 

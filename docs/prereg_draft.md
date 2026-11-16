@@ -80,7 +80,9 @@ the marker: best-of-n study over the sample bank (offline H1 and H3).
 
 ## Part B — Open parameters that must be fixed before the first main run
 
-Each row is currently `UNSET` in `configs/base.yaml`. Fill "Chosen value" and initial it.
+**2026-11-16:** Aniket accepted the agent's recommendations. The values and rationale are in
+`docs/decisions.md` and are filled into `configs/base.yaml`. Still open: the pilot-dependent items (G3, G4, t) and
+the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial each row below when signing.
 
 | ID | Parameter | Agent suggestion (non-binding) | Chosen value | Initials |
 |---|---|---|---|---|
