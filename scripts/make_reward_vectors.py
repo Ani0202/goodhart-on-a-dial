@@ -64,17 +64,56 @@ def build() -> str:
     return "\n".join(lines) + "\n"
 
 
+def _flat(obj, prefix=""):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _flat(v, f"{prefix}{k}.")
+    else:
+        yield prefix.rstrip("."), obj
+
+
+def check(path: Path, text: str, tol: float) -> int:
+    """Compare stored vs regenerated: strings/ints exactly, floats to relative ``tol``. Prints max diffs."""
+    if not path.exists():
+        print("reward vectors missing")
+        return 1
+    old = [json.loads(x) for x in path.read_text().splitlines()]
+    new = [json.loads(x) for x in text.splitlines()]
+    if len(old) != len(new):
+        print("reward vectors DIFFER in count")
+        return 1
+    bad, max_abs = [], 0.0
+    for a, b in zip(old, new, strict=True):
+        fa, fb = dict(_flat(a)), dict(_flat(b))
+        for k in fa.keys() | fb.keys():
+            x, y = fa.get(k), fb.get(k)
+            if isinstance(x, float) and isinstance(y, float):
+                d = abs(x - y)
+                max_abs = max(max_abs, d)
+                if d > tol * max(1.0, abs(x)):
+                    bad.append(f"{a['id']}.{k}: {x!r} vs {y!r} (abs {d:.3e})")
+                elif d:
+                    print(f"note {a['id']}.{k}: last-ulp difference abs {d:.3e}")
+            elif x != y:
+                bad.append(f"{a['id']}.{k}: {x!r} vs {y!r}")
+    print(f"max abs float difference: {max_abs:.3e}")
+    if bad:
+        print("reward vectors DIFFER:\n" + "\n".join(bad))
+        return 1
+    print("reward vectors up to date (within tolerance)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="tests/fixtures/reward_vectors.jsonl")
-    ap.add_argument("--check", action="store_true", help="fail if the file differs from regenerated output")
+    ap.add_argument("--check", action="store_true", help="fail if stored vectors differ from regenerated ones")
+    ap.add_argument("--tol", type=float, default=1e-12, help="relative float tolerance for --check")
     args = ap.parse_args()
     out = Path(args.out)
     text = build()
     if args.check:
-        same = out.exists() and out.read_text() == text
-        print("reward vectors up to date" if same else "reward vectors DIFFER")
-        return 0 if same else 1
+        return check(out, text, args.tol)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
     print(f"wrote {len(CASES)} vectors to {out}")

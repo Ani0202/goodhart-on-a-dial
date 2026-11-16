@@ -27,6 +27,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements/cpu.lock
           pip install -e . --no-deps
+      - name: Reward conformance vectors (cross-platform float check, prints diffs)
+        run: python scripts/make_reward_vectors.py --check
       - name: Ruff
         run: ruff check src tests scripts
       - name: Pytest (CPU; GPU tests skipped)
