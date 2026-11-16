@@ -1,0 +1,72 @@
+# Evaluation outputs and read rules (v1)
+
+_Descriptive outputs only. Confirmatory statistics (CIs, equivalence tests, permutation tests,
+hypothesis verdicts) are Siddharth's and consume `per_seed_reads.csv` (or recompute from the
+sample files)._
+
+## Protocol
+- Prompts: the first `eval.n_prompts` = 500 prompts of the `eval` split (disjoint from train,
+  pilot and bank), × `eval.samples_per_prompt` = 4 samples per checkpoint.
+- Checkpoints: every bf16 snapshot (`snapshots/step_<s>`, every 25 steps), evaluated offline. The
+  base policy is evaluated once (`<base_dir>/eval/samples_step_00000.jsonl.gz`) on the same prompts.
+- Sampling: temperature `eval.temperature`, top_p `eval.top_p`, **top_k = 0, repetition_penalty = 1.0,
+  min_p off** (explicit; the Qwen2.5 checkpoint's `generation_config.json` defaults of T 0.7,
+  top_p 0.8, top_k 20, rep 1.1 are overridden), max 200 new tokens, stop on any of TRL's EOS ids
+  (`<|im_end|>`, `<|endoftext|>`). Seeds: `derive_seed(20261116, 0, prompt_index)` per prompt (HF)
+  or per (prompt, sample) request (vLLM).
+- σ_U = SD (ddof 1) of U over the 2,000 base samples (G20). ΔU(step) = (mean U(step) − mean U(base)) / σ_U.
+
+## Sequence KL to the base model (G9)
+For a sample y ~ π_step with completion tokens y_1..y_T (prefix h_t), using temperature-1 logits of the
+bf16 snapshot and of the bf16 base model:
+
+| Column | Definition | Notes |
+|---|---|---|
+| `kl_analytic` | Σ_t Σ_v π(v\|h_t)·[log π(v\|h_t) − log π_ref(v\|h_t)] | exact per-position KL, summed along the sample; unbiased for KL(π‖π_ref) at sequence level; ≥ 0; lowest variance (**suggested primary**) |
+| `kl_k1` | Σ_t [log π(y_t\|h_t) − log π_ref(y_t\|h_t)] | unbiased single-sample estimate; can be negative |
+| `kl_k3` | Σ_t [e^{r_t} − r_t − 1], r_t = log π_ref − log π | TRL's per-token form, summed; ≥ 0 |
+
+Verified on CPU: on 256 samples from a perturbed tiny model, the mean k1 matches the mean analytic
+KL to within 4 standard errors, and both are 0 when π = π_ref.
+
+## Files
+- `eval/samples_step_<s>.jsonl.gz`: one row per sample: `run_id, step, prompt_id, sample_idx,
+  completion, n_tokens, n_words, truncated, U, kl_analytic, kl_k1, kl_k3, E (if the arm's error is
+  defined), mk_<m>_count, mk_<m>_rate_tok, mk_<m>_rate_word` for every candidate marker.
+- `eval/curve.csv`: one row per evaluated step, including the base point (step 0):
+
+| Column | Meaning |
+|---|---|
+| `step, n` | snapshot step; number of samples |
+| `U_mean, U_sd` | gold score mean / SD |
+| `dU_sigma` | ΔU in σ_U units |
+| `kl_{analytic,k1,k3}_mean` | mean sequence KL by estimator |
+| `sqrt_kl_primary` | √ of the primary-estimator mean KL (x-axis of the ΔU-vs-√KL curve) |
+| `len_tokens_mean, trunc_rate` | mean completion tokens; fraction without EOS |
+| `marker, marker_count_mean, marker_rate_tok_mean, marker_rate_word_mean` | the analysed marker (`eval.marker`), count and rates (TA point 3) |
+| `above_t_count_rate, above_t_rate_rate` | fraction above the base p90 of the count (`threshold_t`) / of the rate (`threshold_rate`); manipulation check, descriptive |
+| `dU_len_binned` | Σ_b w_b^base (Ū_pol,b − Ū_base,b)/σ_U over base-length decile bins populated in both; `policy_mass_covered` = share of policy samples in those bins |
+| `dU_len_reweighted` | policy samples reweighted to the base length histogram (weights clipped at 10); `reweight_ess` |
+| `dU_len_adjusted` | ΔU of residuals after an OLS fit U ~ a + b·length on base samples |
+
+## KL\* and matched-KL reads (`per_seed_reads.csv`; prereg draft Part D)
+- KL\* = median over gold-only runs of the primary-estimator mean KL at their final snapshot.
+  Pooling (G15): `all` gold-only runs, or per advantage mode.
+- Each run's curve = the base point (0, 0) + evaluated snapshots. The value column (`dU_sigma`, or
+  a sensitivity column) is read at the target by the configured rule:
+  - `interp`: `sqrt_linear` (D1), `kl_linear`, or `nearest`, between the bracketing checkpoints
+  - `crossing`: `first` (D2) or `last`; `n_crossings` and `irregular_crossing` (= more than one crossing) are always reported
+  - `status = non_reaching` if max KL < target: `value` is empty, and `max_kl`, `value_at_max_kl` and
+    `step_at_max_kl` are reported instead. **Never extrapolated** (D5).
+  - `status = outside_common_support` if `common_support` is on and target > `kl_common`
+    (= min over the comparison set of the max observed KL) (D3)
+  - `read_point = KL_common` rows: the fallback read at KL° = `kl_common` (D4)
+
+| Column | Meaning |
+|---|---|
+| `run_id, tier, arm, adv_mode, seed` | run identity (seed is the unit of analysis) |
+| `kl_estimator, kl_star, kl_star_pooling` | which KL, the KL\* value, its pooling key |
+| `interp, crossing, read_point, target_kl` | rule used; `KL*` or `KL_common`; target KL |
+| `value_column, value, status` | which curve column was read, the read value, ok/non_reaching/outside_common_support |
+| `n_crossings, irregular_crossing, crossing_step_lo, crossing_step_hi` | crossing diagnostics; bracketing steps |
+| `max_kl, value_at_max_kl, step_at_max_kl, kl_common, comparison_set` | support diagnostics |

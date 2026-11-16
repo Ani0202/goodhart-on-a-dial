@@ -121,8 +121,8 @@ class DialGRPOTrainer(GRPOTrainer):
             k1 = ((pol - ref) * mask).sum(-1)
             r = ref - pol
             k3 = ((torch.exp(r) - r - 1.0) * mask).sum(-1)
-        eos = self.processing_class.eos_token_id
-        has_eos = ((cids == eos) & cmask.bool()).any(-1)
+        eos_ids = torch.tensor(getattr(self, "eos_token_ids", [self.processing_class.eos_token_id]), device=cids.device)
+        has_eos = (torch.isin(cids, eos_ids) & cmask.bool()).any(-1)
         adv = out["advantages"].float()
         step = self.state.global_step + 1
         G = self.num_generations

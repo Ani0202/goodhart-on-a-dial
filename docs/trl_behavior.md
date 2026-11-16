@@ -116,3 +116,17 @@ TRL sets `_buffered_inputs = None` on resume, so step k+1 is regenerated. `test_
 crashes a run after step 3, resumes from checkpoint 2, and checks that the final weights, optimizer
 state and every logged sample (text, U, E, R, advantage, KL) are **bitwise equal** to an
 uninterrupted run.
+
+## 8. Sampling defaults from the checkpoint (finding, 2026-11-16)
+
+`Qwen/Qwen2.5-0.5B-Instruct/generation_config.json` sets `temperature 0.7, top_p 0.8, top_k 20,
+repetition_penalty 1.1`. TRL's training sampler passes **all** of these explicitly from GRPOConfig
+(defaults T 1.0, top_p 1.0, top_k 0, rep 1.0; lines 1254–1266 for HF and the vLLM SamplingParams), so
+training samples from the model distribution. Any other `model.generate` call does not do this
+automatically. `goodhart.eval.generate.explicit_generation_config` overrides every field. A CPU
+test caught the bias: with the checkpoint defaults, MC k1 (0.40) disagreed with the analytic KL (0.06).
+TRL also divides logits by `temperature` when computing log-probs (line 1125). If G10 sets T ≠ 1,
+the training-time KL is between *tempered* policy and reference.
+
+The EOS set is `generation_config.eos_token_id ∪ tokenizer.eos_token_id` = {`<|im_end|>`,
+`<|endoftext|>`} (lines 413–420). The logs' `truncated` flag and the eval generator use the same set.
