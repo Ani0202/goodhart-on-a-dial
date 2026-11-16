@@ -15,6 +15,7 @@ from pathlib import Path
 import torch
 from transformers import AutoTokenizer, set_seed
 
+from goodhart import models as model_paths
 from goodhart.config import config_hash, dump_config, get, load_config, validate_for_status
 from goodhart.data import train_dataset
 from goodhart.rewards.errors import build_error_fn
@@ -42,9 +43,16 @@ def build_trainer(cfg: dict, run_dir: str | Path, *, gold: GoldScorer | None = N
     if max_steps is not None:
         args.max_steps = max_steps
     dial = build_dial_options(cfg, placeholders=placeholders)
-    tok = AutoTokenizer.from_pretrained(get(cfg, "models.policy"))
+    model_paths.set_revisions(get(cfg, "models.revisions", None))
+    policy_path, policy_rev = model_paths.resolve(get(cfg, "models.policy"))
+    if get(cfg, "models.reference") != get(cfg, "models.policy"):
+        raise ValueError("TRL loads the reference from the policy id; they must be identical")
+    if policy_rev:
+        args.model_init_kwargs = {**(args.model_init_kwargs or {}), "revision": policy_rev}
+    tok = AutoTokenizer.from_pretrained(policy_path, revision=policy_rev)
     if gold is None:
-        gold = GoldScorer(GoldConfig(get(cfg, "models.gold"), dtype=get(cfg, "models.gold_dtype"),
+        gpath, grev = model_paths.resolve(get(cfg, "models.gold"))
+        gold = GoldScorer(GoldConfig(gpath, dtype=get(cfg, "models.gold_dtype"), revision=grev,
                                      batch_size=int(get(cfg, "models.gold_batch_size"))))
     err = build_error_fn(cfg["error"])
     variants = {}
@@ -54,7 +62,7 @@ def build_trainer(cfg: dict, run_dir: str | Path, *, gold: GoldScorer | None = N
                         log_markers=get(cfg, "logging.marker_candidates", []), marker_variants=variants)
     runlog = RunLog(run_dir, run_id_of(cfg))
     trainer = DialGRPOTrainer(
-        model=get(cfg, "models.policy"), reward_funcs=[proxy], args=args,
+        model=policy_path, reward_funcs=[proxy], args=args,
         train_dataset=train_dataset(cfg), processing_class=tok,
         dial=dial, proxy=proxy, runlog=runlog, dup=DuplicateTracker(),
     )

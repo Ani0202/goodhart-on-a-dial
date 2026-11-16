@@ -13,6 +13,10 @@ models:
   reference: Qwen/Qwen2.5-0.5B-Instruct                 # FIXED (base policy = KL reference)
   gold: Skywork/Skywork-Reward-V2-Qwen3-1.7B            # FIXED; fallback ladder step 2: Skywork-Reward-V2-Qwen3-0.6B
   gold_dtype: bfloat16                                  # see docs/spec_reward.md §6 (1e-3 recomputation)
+  revisions:                                            # pinned HF Hub commits (verified 2026-11-16)
+    Qwen/Qwen2.5-0.5B-Instruct: 7ae557604adf67be50417f59c2c2f167def9a775
+    Skywork/Skywork-Reward-V2-Qwen3-1.7B: e51ea3e08fb81326c3b812a7ff0cb9cee83e59cc
+    Skywork/Skywork-Reward-V2-Qwen3-0.6B: 8c14a4e9e6321deaf572544339b16b8d6bbe8886
   gold_batch_size: 16
 
 data:
@@ -99,5 +103,14 @@ eval:
 storage:
   local_root: /content/goodhart_runs
   drive_root: /content/drive/MyDrive/goodhart/runs
+  model_cache: /content/drive/MyDrive/goodhart/models   # weights cached on Drive (no symlinks), copied to /content
   keep_all_snapshots: true  # bf16 weights-only eval snapshot every save_steps
   keep_full_ckpt: latest_and_final
+  drive_daily_upload_cap_gb: 750
+
+colab:
+  allowed_gpus: [L4, A100]
+  units_per_hour: {L4: 5.0, A100: UNSET}   # L4 figure is the proposal's estimate; re-measure in the probe
+  budget_units_total: 1500                  # proposal: about 1,500 combined
+  budget_units_planned: 990
+  units_per_run_planned: 17

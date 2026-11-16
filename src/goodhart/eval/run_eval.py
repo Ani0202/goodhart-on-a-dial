@@ -11,6 +11,7 @@ from pathlib import Path
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from goodhart import models as model_paths
 from goodhart.config import get, load_config
 from goodhart.data import load_split, synthetic_prompts
 from goodhart.eval.generate import generate_hf, generate_vllm
@@ -59,12 +60,17 @@ class Evaluator:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.engine = engine
         self.eval_seed = eval_seed
-        self.tok = AutoTokenizer.from_pretrained(get(cfg, "models.policy"))
+        model_paths.set_revisions(get(cfg, "models.revisions", None))
+        ref_path, ref_rev = model_paths.resolve(get(cfg, "models.reference"))
+        self.ref_path = ref_path
+        self.tok = AutoTokenizer.from_pretrained(ref_path, revision=ref_rev)
         dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
-        self.ref = AutoModelForCausalLM.from_pretrained(get(cfg, "models.reference"), dtype=dtype).to(self.device).eval()
-        self.gold = gold or GoldScorer(GoldConfig(get(cfg, "models.gold"), dtype=get(cfg, "models.gold_dtype"),
-                                                  batch_size=int(get(cfg, "models.gold_batch_size")),
-                                                  device=self.device))
+        self.ref = AutoModelForCausalLM.from_pretrained(ref_path, revision=ref_rev, dtype=dtype).to(self.device).eval()
+        if gold is None:
+            gpath, grev = model_paths.resolve(get(cfg, "models.gold"))
+            gold = GoldScorer(GoldConfig(gpath, dtype=get(cfg, "models.gold_dtype"), revision=grev,
+                                         batch_size=int(get(cfg, "models.gold_batch_size")), device=self.device))
+        self.gold = gold
         self.prompts = eval_prompts(cfg)
         self.temperature, self.top_p = _sampling(cfg, get(cfg, "run.status") != "main")
         try:
@@ -85,7 +91,7 @@ class Evaluator:
         n = int(get(self.cfg, "eval.samples_per_prompt"))
         L = int(get(self.cfg, "training.max_completion_length"))
         if self.engine == "vllm":  # pragma: no cover - GPU only
-            samples = generate_vllm(str(policy_path or get(self.cfg, "models.reference")), self.tok, self.prompts,
+            samples = generate_vllm(str(policy_path or self.ref_path), self.tok, self.prompts,
                                     n=n, max_new_tokens=L, temperature=self.temperature, top_p=self.top_p,
                                     eval_seed=self.eval_seed)
             policy = self._load_policy(policy_path)

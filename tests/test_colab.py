@@ -1,0 +1,152 @@
+"""Colab layer on CPU with a fake Drive directory (tiny models, SYNTHETIC prompts)."""
+
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import zipfile
+from pathlib import Path
+
+import pytest
+import torch
+from safetensors.torch import load_file
+from transformers import TrainerCallback
+
+from goodhart.colab import bootstrap
+from goodhart.colab.ckpt_sync import COMPLETE, DriveSync, atomic_write_json, verify_dir
+from goodhart.colab.cost import summarize
+from goodhart.colab.registry import assignment_for, load_registry, runs_for_account
+from goodhart.colab.storage import estimate
+from goodhart.runlog.sink import RunLog
+from goodhart.train import trainer as trainer_mod
+from tests.helpers import ROOT
+
+SMOKE_OVER = {
+    "models": {"policy": "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5",
+               "reference": "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5",
+               "gold": "trl-internal-testing/tiny-Qwen3ForSequenceClassification",
+               "gold_dtype": "float32", "gold_batch_size": 4},
+    "data": {"dataset": "synthetic", "dataset_revision": "synthetic", "splits_file": "synthetic",
+             "max_prompt_tokens": 64},
+    "training": {"prompts_per_step": 2, "num_generations": 4, "max_steps": 3, "max_completion_length": 8,
+                 "bf16_autocast": False, "save_steps": 1, "loss_type": "dr_grpo", "learning_rate": 1e-3,
+                 "lr_scheduler_type": "constant", "warmup_steps": 0, "weight_decay": 0.0, "max_grad_norm": 1.0,
+                 "temperature": 1.0, "mask_truncated_completions": False, "per_device_train_batch_size": 8,
+                 "gradient_checkpointing": False, "optim": "adamw_torch"},
+    "advantage": {"loo_correction": True},
+    "kl": {"use_bias_correction_kl": True},
+    "vllm": {"use_vllm": False},
+    "logging": {"grad_norm_split_every": 0},
+}
+
+
+def _run(tmp: Path, **kw):
+    return bootstrap.run("gold_only_rloo", 0, "aniket", status="smoke", local_root=tmp / "content",
+                         drive_root=tmp / "drive" / "runs", overrides=SMOKE_OVER, check_env=False,
+                         fetch_models=False, **kw)
+
+
+# ------------------------------------------------------------------ pure pieces
+def test_registry_no_duplicates_and_lookup() -> None:
+    reg = load_registry(ROOT / "configs" / "registry.yaml")
+    tier1 = [a for a in reg if a.tier == "tier1"]
+    assert len(tier1) == 29  # proposal: Tier 1 = 29 runs
+    assert assignment_for(ROOT / "configs" / "registry.yaml", "marker_fast_grpo", 4).account in ("aniket", "siddharth")
+    assert len(runs_for_account(ROOT / "configs/registry.yaml", "aniket")) + len(
+        runs_for_account(ROOT / "configs/registry.yaml", "siddharth")) == len(reg)
+
+
+def test_registry_rejects_duplicates(tmp_path) -> None:
+    p = tmp_path / "r.yaml"
+    p.write_text("accounts: [a, b]\nruns:\n  - {tier: t, arm: x, seeds: [0, 0], account: [a, b]}\n")
+    with pytest.raises(ValueError, match="duplicated"):
+        load_registry(p)
+
+
+def test_storage_estimate_matches_proposal_scale() -> None:
+    e = estimate()
+    assert 0.9 < e.snapshot_gb < 1.1 and 5.5 < e.full_ckpt_gb < 6.5
+    assert 0.6 < e.total_stored_tb < 0.9          # user's expectation: ~0.75 TB for all tiers
+    assert e.max_runs_per_day_per_account >= 8    # under the ~750 GB/day upload cap
+
+
+def test_partial_and_corrupt_checkpoints_never_used(tmp_path) -> None:
+    drive = tmp_path / "drive"
+    s = DriveSync(tmp_path / "local", drive)
+    good = drive / "ckpt" / "checkpoint-5"
+    good.mkdir(parents=True)
+    (good / "a.bin").write_bytes(b"x" * 10)
+    atomic_write_json(good / COMPLETE, {"files": {"a.bin": {"sha256": "0", "size": 10}}})
+    (drive / "ckpt" / ".checkpoint-9.partial").mkdir()
+    (drive / "ckpt" / "checkpoint-7").mkdir()  # no COMPLETE.json
+    assert s.latest_complete() == good
+    assert not verify_dir(good, deep=True)      # wrong hash is caught by deep verification
+    (good / "a.bin").write_bytes(b"x" * 9)      # truncated file
+    with pytest.raises(RuntimeError, match="none verifies"):
+        s.restore_latest()
+
+
+# ------------------------------------------------------------------ end-to-end with fake Drive
+@pytest.mark.slow
+def test_bootstrap_run_layout_bundle_ledger(tmp_path) -> None:
+    res = _run(tmp_path)
+    drive = Path(res["drive"])
+    assert [p.name for p in sorted((drive / "snapshots").glob("step_*"))] == ["step_00001", "step_00002", "step_00003"]
+    assert all(verify_dir(p, deep=True) for p in (drive / "snapshots").glob("step_*"))
+    assert verify_dir(drive / "ckpt_final" / "checkpoint-3", deep=True)
+    assert not list((drive / "ckpt").glob("checkpoint-*"))  # latest moved to final
+    m = json.loads((drive / "manifest.json").read_text())
+    assert set(m["snapshots"]) == {"1", "2", "3"} and all(v["bytes"] > 0 for v in m["snapshots"].values())
+    assert len(list((drive / "logs" / "samples").glob("chunk_*.jsonl.gz"))) == 3
+    names = zipfile.ZipFile(res["bundle"]).namelist()
+    assert {"resolved_config.yaml", "versions.json", "env.json", "manifest.json", "session.json"} <= set(names)
+    ledger = drive.parents[3] / "costs" / "ledger_aniket.csv"
+    with open(ledger) as f:
+        rows = list(csv.DictReader(f))
+    assert rows[-1]["run_id"] == "tier1/gold_only_rloo/seed0" and rows[-1]["steps_done"] == "3"
+    assert summarize(ledger)["n_runs"] == 1
+
+
+class _Crash(TrainerCallback):
+    def on_step_end(self, args, state, control, **kw):
+        if state.global_step == 2:
+            raise KeyboardInterrupt("simulated Colab disconnect")
+
+
+@pytest.mark.slow
+def test_disconnect_resume_from_drive_is_exact(tmp_path, monkeypatch) -> None:
+    a = _run(tmp_path / "A")
+    orig = trainer_mod.DialGRPOTrainer.__init__
+
+    def crashing(self, *args, **kw):
+        orig(self, *args, **kw)
+        self.add_callback(_Crash())
+
+    monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "__init__", crashing)
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path / "B")
+    monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "__init__", orig)
+    shutil.rmtree(tmp_path / "B" / "content")  # new Colab VM: local disk is gone
+    b = _run(tmp_path / "B")
+    assert b["resumed_from"] and b["resumed_from"].endswith("checkpoint-1")
+    wa = load_file(Path(a["drive"]) / "ckpt_final/checkpoint-3/model.safetensors")
+    wb = load_file(Path(b["drive"]) / "ckpt_final/checkpoint-3/model.safetensors")
+    assert all(torch.equal(wa[k], wb[k]) for k in wa)
+    ra = [(r["step"], r["completion"], r["R"]) for r in RunLog.read(a["local"])]
+    rb = [(r["step"], r["completion"], r["R"]) for r in RunLog.read(b["local"])]
+    assert ra == rb and len(ra) == 3 * 8
+    ledger = Path(b["drive"]).parents[3] / "costs" / "ledger_aniket.csv"
+    with open(ledger) as f:
+        assert [r["steps_done"] for r in csv.DictReader(f)] == ["1", "2"]
+
+
+def test_main_status_requires_registry_assignment(tmp_path) -> None:
+    with pytest.raises(PermissionError):
+        bootstrap.run("marker_fast_grpo", 1, "nobody", status="main", local_root=tmp_path, drive_root=tmp_path,
+                      check_env=False, fetch_models=False)
+
+
+def test_read_pins() -> None:
+    pins = bootstrap.read_pins()
+    assert pins["torch"] == "2.14.0" and pins["vllm"] == "0.33.0" and pins["trl"] == "1.18.0"
