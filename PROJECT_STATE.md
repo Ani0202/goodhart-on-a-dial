@@ -12,7 +12,7 @@ Anything synthetic is labelled SYNTHETIC. **No GPU run has happened yet.**
   transformers 5.20.2, trl 1.18.0, accelerate 1.15.0). Scaffolded the repo and drafted
   `docs/prereg_draft.md`.
 - **2026-11-16** (agent) Built and CPU-tested modules A–I plus extras (99 tests, CI green) on
-  private repo `Ani0202/goodhart-on-a-dial` (PRs #1–#7). Verified on CPU with tiny models and
+  private repo `Ani0202/goodhart-on-a-dial` (PRs #1–#8). Verified on CPU with tiny models and
   SYNTHETIC prompts:
   - TRL advantage formulas: `none`, `none`+LOO = exact RLOO, `group`, `batch`
   - our k3 equals TRL's logged `kl`; the loss decomposition equals TRL's loss for 4 loss types
