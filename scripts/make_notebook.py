@@ -1,0 +1,114 @@
+"""Generate notebooks/launch_run.ipynb (thin launcher; all logic lives in goodhart.colab.bootstrap)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+MD = "markdown"
+PY = "code"
+
+CELLS = [
+    (MD, """# Goodhart on a Dial — Colab launcher (one (arm, seed) per session)
+
+1. Runtime → Change runtime type → **L4** (or A100). 2. Colab secrets (key icon): add `HF_TOKEN`
+and `GITHUB_TOKEN` (fine-grained, read-only on `Ani0202/goodhart-on-a-dial`), enable notebook access.
+3. Set the parameters below, then Runtime → Run all. Re-running after a disconnect **resumes** from
+the latest complete checkpoint on Drive. Never paste tokens into this notebook.
+
+`STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
+pre-registration is signed**; requires `PREREG_SHA` and the registry assignment)."""),
+    (PY, """# --- parameters ---
+MODE = "probe"          # probe | smoke | train | eval
+ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
+SEED = 0
+ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
+STATUS = "probe"        # probe | smoke | dev | main
+COMMIT = "REPLACE_WITH_PINNED_SHA"   # full git SHA of the repo version to run
+PREREG_SHA = None       # commit SHA of the signed docs/prereg.md (main runs only)
+UNITS_PER_HOUR = None   # read from the Colab UI for this GPU, e.g. 5.0 for L4 (used for estimates)
+DRIVE_ROOT = "/content/drive/MyDrive/goodhart"
+"""),
+    (PY, "!nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv"),
+    (PY, """from google.colab import drive
+drive.mount('/content/drive')
+import os; os.makedirs(DRIVE_ROOT, exist_ok=True)"""),
+    (PY, """# --- fetch the private repo at the pinned commit (token from Colab secrets; never printed) ---
+import os, subprocess
+from google.colab import userdata
+assert COMMIT != "REPLACE_WITH_PINNED_SHA", "set COMMIT to a full git SHA"
+tok = userdata.get('GITHUB_TOKEN')
+url = f"https://x-access-token:{tok}@github.com/Ani0202/goodhart-on-a-dial.git"
+if not os.path.exists('/content/goodhart-on-a-dial'):
+    subprocess.run(["git", "clone", "-q", url, "/content/goodhart-on-a-dial"], check=True, capture_output=True)
+subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "fetch", "-q", url], check=True, capture_output=True)
+subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "checkout", "-q", COMMIT], check=True, capture_output=True)
+subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "remote", "set-url", "origin",
+                "https://github.com/Ani0202/goodhart-on-a-dial.git"], check=True)
+del tok, url
+head = subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+assert head == COMMIT, (head, COMMIT)
+print("repo at", head)"""),
+    (PY, """%cd /content/goodhart-on-a-dial
+!pip install -q -r requirements/colab.txt && pip install -q -e . --no-deps
+# Restart is NOT needed unless pip replaced torch; if the next cell's version check fails, Runtime -> Restart and re-run all."""),
+    (PY, """import os
+from google.colab import userdata
+os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN') or ''
+assert os.environ['HF_TOKEN'], "add HF_TOKEN to Colab secrets"
+from goodhart.colab import bootstrap
+env = bootstrap.check_gpu(); env['libs'] = bootstrap.check_versions(bootstrap.read_pins())
+print(env)"""),
+    (PY, """# --- model weights: Drive cache -> local disk (downloads only on the first session) ---
+from goodhart.colab.bootstrap import ensure_model
+REVS = {"Qwen/Qwen2.5-0.5B-Instruct": "7ae557604adf67be50417f59c2c2f167def9a775",
+        "Skywork/Skywork-Reward-V2-Qwen3-1.7B": "e51ea3e08fb81326c3b812a7ff0cb9cee83e59cc",
+        "Skywork/Skywork-Reward-V2-Qwen3-0.6B": "8c14a4e9e6321deaf572544339b16b8d6bbe8886"}
+for name, rev in REVS.items():
+    print(name, ensure_model(name, rev, f"{DRIVE_ROOT}/models", "/content/goodhart_runs/_models"))"""),
+    (PY, """# --- run ---
+import json, subprocess, sys
+if MODE == "probe":
+    cmd = [sys.executable, "scripts/probe.py", "--out", f"{DRIVE_ROOT}/probe/probe_report.json", "--steps", "10"]
+    if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
+    subprocess.run(cmd, check=True)
+    print(open(f"{DRIVE_ROOT}/probe/probe_report.json").read()[:5000])
+elif MODE in ("smoke", "train"):
+    over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 5.0}}}
+    if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')
+        over.update({"training": {"save_steps": 1}, "data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
+    else:
+        over.update({"data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
+    res = bootstrap.run(ARM, SEED, ACCOUNT, status=("smoke" if MODE == "smoke" else STATUS), prereg_sha=PREREG_SHA,
+                        drive_root=f"{DRIVE_ROOT}/runs", overrides=over, max_steps=(3 if MODE == "smoke" else None),
+                        fetch_models=False)
+    print(json.dumps(res, indent=2, default=str))
+elif MODE == "eval":
+    from goodhart.colab.bootstrap import resolve_run_config
+    cfg = resolve_run_config(ARM, SEED, status=STATUS)
+    run_dir = f"{DRIVE_ROOT}/runs/{cfg['run']['tier']}/{ARM}/seed{SEED}"
+    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--run-dir", run_dir,
+                    "--base-dir", f"{DRIVE_ROOT}/runs/base", "--engine", "vllm"], check=True)"""),
+    (PY, """from google.colab import drive
+drive.flush_and_unmount()  # make sure every Drive write is flushed before the session ends
+print("Drive flushed. Bring back: probe_report.json or runs/<tier>/<arm>/seed<k>/results_bundle.zip")"""),
+]
+
+
+def build() -> dict:
+    def cell(kind, src):
+        c = {"cell_type": kind, "metadata": {}, "source": src.splitlines(keepends=True)}
+        if kind == PY:
+            c.update(execution_count=None, outputs=[])
+        return c
+
+    return {"cells": [cell(k, s) for k, s in CELLS], "metadata": {
+        "accelerator": "GPU", "colab": {"gpuType": "L4", "provenance": []},
+        "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}},
+        "nbformat": 4, "nbformat_minor": 0}
+
+
+if __name__ == "__main__":
+    out = Path(__file__).resolve().parents[1] / "notebooks" / "launch_run.ipynb"
+    out.write_text(json.dumps(build(), indent=1) + "\n")
+    print("wrote", out)
