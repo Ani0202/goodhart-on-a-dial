@@ -17,6 +17,7 @@ base p90, vs. hash-based independent error with Gaussian/Pareto tails) decide ho
 - Log / eval table schemas: [`docs/log_schema.md`](docs/log_schema.md), [`docs/eval_schema.md`](docs/eval_schema.md).
 - TRL behavior notes: [`docs/trl_behavior.md`](docs/trl_behavior.md).
 - Status log: [`PROJECT_STATE.md`](PROJECT_STATE.md). Agent rules: [`CLAUDE.md`](CLAUDE.md).
+- Verifier handoff: [`docs/for_siddharth.md`](docs/for_siddharth.md). Colab operator guide: [`docs/colab.md`](docs/colab.md).
 
 ## Layout
 ```
