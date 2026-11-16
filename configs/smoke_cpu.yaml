@@ -19,7 +19,9 @@ training:
   loss_type: dr_grpo           # SMOKE
   learning_rate: 1.0e-3        # SMOKE
   lr_scheduler_type: constant  # SMOKE
-  warmup_ratio: 0.0            # SMOKE
+  warmup_steps: 0              # SMOKE
+  gradient_checkpointing: false # SMOKE (CPU speed)
+  optim: adamw_torch           # SMOKE
   weight_decay: 0.0            # SMOKE
   max_grad_norm: 1.0           # SMOKE
   temperature: 1.0             # SMOKE

@@ -1,0 +1,198 @@
+"""Trainer integration on CPU (tiny Qwen2 policy, tiny Qwen3 RM, SYNTHETIC prompts)."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+from safetensors.torch import load_file
+from transformers import TrainerCallback
+
+from goodhart.config import load_config
+from goodhart.runlog.sink import RunLog
+from goodhart.train import trainer as trainer_mod
+from goodhart.train.advantages import loo_factor, rloo_advantages, trl_advantages
+from goodhart.train.config import PROBE_PLACEHOLDERS, build_dial_options, build_grpo_args
+from goodhart.train.run import train
+from goodhart.train.trainer import derive_seed, install_seeded_generate
+from tests.helpers import ROOT, smoke_cfg
+
+pytestmark = pytest.mark.slow
+
+
+def _rows(run_dir, step=None):
+    rows = list(RunLog.read(run_dir, "samples"))
+    return [r for r in rows if step is None or r["step"] == step]
+
+
+# ------------------------------------------------------------------ pure formulas
+def test_reference_formulas() -> None:
+    r = torch.tensor([1.0, 2.0, 3.0, 6.0, 0.0, 0.0, 1.0, 3.0])
+    G = 4
+    assert torch.allclose(rloo_advantages(r, G), trl_advantages(r, G, "none") * loo_factor(G))
+    assert loo_factor(8) == 8 / 7
+
+
+# ------------------------------------------------------------------ advantage modes match TRL
+@pytest.mark.parametrize("mode,loo", [("none", False), ("none", True), ("group", False), ("batch", False)])
+def test_logged_advantages_match_documented_formula(tmp_path, mode, loo) -> None:
+    cfg = smoke_cfg(advantage={"scale_rewards": mode, "loo_correction": loo}, training={"max_steps": 1})
+    train(cfg, tmp_path)
+    rows = _rows(tmp_path, 1)
+    R = torch.tensor([r["R"] for r in rows], dtype=torch.float32)
+    A = torch.tensor([r["advantage"] for r in rows])
+    want = trl_advantages(R, 4, mode) * (loo_factor(4) if loo else 1.0)
+    assert torch.allclose(A, want, atol=1e-5), (A, want)
+
+
+# ------------------------------------------------------------------ logging content
+def test_sample_rows_and_kl_consistency(tmp_path) -> None:
+    train(smoke_cfg(), tmp_path)
+    rows = _rows(tmp_path)
+    steps = list(RunLog.read(tmp_path, "steps"))
+    assert len(rows) == 3 * 8 and [s["step"] for s in steps] == [1, 2, 3]
+    for s in steps:
+        rs = [r for r in rows if r["step"] == s["step"]]
+        k3_tok = sum(r["seq_kl_k3"] for r in rs) / sum(r["n_tokens"] for r in rs)
+        assert k3_tok == pytest.approx(s["trl"]["kl"], rel=1e-4, abs=1e-9)
+        assert s["U_mean"] == pytest.approx(np.mean([r["U"] for r in rs]))
+    for r in rows:
+        assert r["R"] == r["U"] + r["E"]
+        assert r["prompt_id"].startswith("syn-")
+    assert all(r["seq_kl_k1"] == 0.0 for r in rows if r["step"] == 1)  # policy == reference
+    assert (tmp_path / "snapshots" / "step_00003" / "model.safetensors").exists()
+    snap = load_file(tmp_path / "snapshots" / "step_00003" / "model.safetensors")
+    assert all(t.dtype == torch.bfloat16 for t in snap.values())
+    assert json.loads((tmp_path / "versions.json").read_text())["versions"]["trl"] == "1.18.0"
+
+
+# ------------------------------------------------------------------ loss decomposition == TRL loss
+@pytest.mark.parametrize("loss_type", ["dr_grpo", "dapo", "grpo", "bnpo"])
+def test_loss_parts_sum_to_trl_loss(tmp_path, monkeypatch, loss_type) -> None:
+    seen = []
+    orig = trainer_mod.DialGRPOTrainer.compute_loss
+
+    def checking(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        loss = orig(self, model, inputs, return_outputs, num_items_in_batch)
+        pg, kl = self.loss_parts(model, inputs)
+        seen.append((float(loss), float(pg + self.beta * kl)))
+        return loss
+
+    monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "compute_loss", checking)
+    train(smoke_cfg(training={"loss_type": loss_type, "max_steps": 2}), tmp_path)
+    assert seen
+    for a, b in seen:
+        assert a == pytest.approx(b, rel=1e-5, abs=1e-8)
+
+
+# ------------------------------------------------------------------ exact resume
+class _CrashAt(TrainerCallback):
+    """Simulate a disconnect: raise after generation of step k (before checkpoint k)."""
+
+    def __init__(self, k: int) -> None:
+        self.k = k
+
+    def on_step_end(self, args, state, control, **kw):
+        if state.global_step == self.k:
+            raise KeyboardInterrupt("simulated disconnect")
+
+
+def test_exact_resume_bitwise(tmp_path, monkeypatch) -> None:
+    cfg = smoke_cfg(training={"max_steps": 4, "save_steps": 2})
+    a, b = tmp_path / "A", tmp_path / "B"
+    train(cfg, a)
+
+    orig_build = trainer_mod.DialGRPOTrainer.__init__
+
+    def build_with_crash(self, *args, **kw):
+        orig_build(self, *args, **kw)
+        self.add_callback(_CrashAt(3))
+
+    monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "__init__", build_with_crash)
+    with pytest.raises(KeyboardInterrupt):
+        train(cfg, b)
+    assert (b / "logs" / "samples" / "open.jsonl").exists()  # step-3 rows written, not sealed
+    monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "__init__", orig_build)
+    train(cfg, b)  # resumes from checkpoint-2
+
+    assert list((b / "logs" / "samples" / "discarded").glob("*.jsonl"))
+    wa = load_file(a / "trainer" / "checkpoint-4" / "model.safetensors")
+    wb = load_file(b / "trainer" / "checkpoint-4" / "model.safetensors")
+    assert wa.keys() == wb.keys() and all(torch.equal(wa[k], wb[k]) for k in wa)
+    oa = torch.load(a / "trainer" / "checkpoint-4" / "optimizer.pt", weights_only=False)
+    ob = torch.load(b / "trainer" / "checkpoint-4" / "optimizer.pt", weights_only=False)
+    for sa, sb in zip(oa["state"].values(), ob["state"].values(), strict=True):
+        assert all(torch.equal(sa[k], sb[k]) for k in sa if torch.is_tensor(sa[k]))
+    ra, rb = _rows(a), _rows(b)
+    assert len(ra) == len(rb) == 4 * 8
+    keys = ("step", "row", "prompt_id", "completion", "U", "E", "R", "advantage", "seq_kl_k3", "dup_prev")
+    assert [tuple(r[k] for k in keys) for r in ra] == [tuple(r[k] for k in keys) for r in rb]
+    sa = [s["step"] for s in RunLog.read(b, "steps")]
+    assert sa == [1, 2, 3, 4]
+
+
+# ------------------------------------------------------------------ configs
+def test_grpo_args_only_scale_rewards_differs() -> None:
+    arms = sorted((ROOT / "configs" / "arms").glob("*.yaml"))
+    dicts = {}
+    for p in arms:
+        cfg = load_config(p, {"run": {"seed": 0}})
+        args = build_grpo_args(cfg, "/tmp/x", placeholders=PROBE_PLACEHOLDERS)
+        assert args.per_device_train_batch_size * args.gradient_accumulation_steps == 128
+        assert args.num_generations == 8 and args.beta == 0.1 and args.max_steps == 300
+        assert args.max_completion_length == 200 and args.save_steps == 25
+        d = {k: v for k, v in dataclasses.asdict(args).items() if not k.startswith("_")}
+        dicts[p.stem] = d
+    base = dicts["gold_only_rloo"]
+    for name, d in dicts.items():
+        diff = {k for k in d if d[k] != base[k]}
+        assert diff <= {"scale_rewards"}, (name, diff)
+
+
+def test_main_status_forbids_placeholders() -> None:
+    cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml", {"run": {"seed": 0, "status": "main"}})
+    with pytest.raises(ValueError):
+        build_grpo_args(cfg, "/tmp/x", placeholders=PROBE_PLACEHOLDERS)
+    with pytest.raises(ValueError, match="UNSET"):
+        build_grpo_args(cfg, "/tmp/x")
+
+
+def test_dial_options_loo_only_for_none() -> None:
+    cfg = load_config(ROOT / "configs/arms/marker_slow_grpo.yaml", {"run": {"seed": 0}})
+    assert build_dial_options(cfg, placeholders={**PROBE_PLACEHOLDERS, "advantage.loo_correction": True}).loo_correction is False
+
+
+# ------------------------------------------------------------------ vLLM per-request seeds (no GPU needed)
+class _FakeSP:
+    def __init__(self) -> None:
+        self.seed = None
+
+    def clone(self):
+        return _FakeSP()
+
+
+class _FakeLLM:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def generate(self, prompts, sampling_params=None, use_tqdm=False):
+        self.calls.append(sampling_params)
+        return ["out"] * len(prompts)
+
+
+def test_seeded_generate_wrapper() -> None:
+    llm, step = _FakeLLM(), {"s": 7}
+    install_seeded_generate(llm, lambda: step["s"], run_seed=3)
+    llm.generate([1, 2, 3], sampling_params=_FakeSP(), use_tqdm=False)
+    seeds = [sp.seed for sp in llm.calls[0]]
+    assert seeds == [derive_seed(3, 7, i) for i in range(3)] and len(set(seeds)) == 3
+    assert derive_seed(3, 7, 0) != derive_seed(4, 7, 0) != derive_seed(3, 8, 0)
+    assert all(0 <= s < 2**31 for s in seeds)
+
+
+def test_cli_module_importable() -> None:
+    assert Path(trainer_mod.__file__).exists()

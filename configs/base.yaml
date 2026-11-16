@@ -33,7 +33,9 @@ training:                   # proposal §4 "System"
   loss_type: UNSET          # G11: grpo | bnpo | dr_grpo | dapo (TRL default dapo). Agent suggests dr_grpo.
   learning_rate: UNSET      # G12
   lr_scheduler_type: UNSET  # G12
-  warmup_ratio: UNSET       # G12
+  warmup_steps: UNSET       # G12 (transformers 5: int steps, or float < 1 = ratio; warmup_ratio was removed)
+  gradient_checkpointing: true  # TRL 1.18 GRPOConfig default (not in proposal); affects memory/time only
+  optim: adamw_torch_fused  # TRL/HF default (G12)
   weight_decay: UNSET       # G12
   max_grad_norm: UNSET      # G12
   adam_beta1: 0.9           # TRL/HF default; confirm in prereg (G12)
