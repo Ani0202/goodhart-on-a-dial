@@ -1,0 +1,43 @@
+# Decision record
+
+On **2026-11-16** Aniket accepted the agent's recommendations for the open parameters ("for the
+decisions, we will go with what you recommend"). This file records each value and its rationale.
+These are the **agent's recommendations, accepted by Aniket**, and must be disclosed as such in the
+report (proposal §5 says the humans set every threshold). The hypothesis thresholds, the grid and
+the fixed settings are untouched.
+**Siddharth's sign-off is still required** (the prereg needs both members), and he owns the
+Tier 2–3 parameters, so those are marked *pending Siddharth*. Nothing here is binding until
+`docs/prereg.md` is signed and committed.
+
+| ID | Parameter | Value | Rationale | Status |
+|---|---|---|---|---|
+| G1 | Marker payout form | `anchored_power`: E = a·x up to t; above t, E = a·t·(x/t)^p with p = ½, 1, 2 | literal reading of "grows Slowly (√x), Linearly or Fast (x²)"; continuous at t; slow ≤ linear ≤ fast above t; no extra constant d0 | accepted |
+| G2 | Matching point d0 | not used | `anchored_power` needs none | accepted |
+| G3 | Slope a (error scale) | **pending pilot**: set from σ_U | needs measured σ_U and marker distribution | pending pilot |
+| G4 | Marker, Unicode variants | **pending pilot**: candidate with the smallest abs(partial r(count, U \| length)), enough mass above p90, and a low correlation with length (TA 3) | data-dependent | pending pilot |
+| t | Threshold | base p90 of the chosen marker count (pilot) | proposal | pending pilot |
+| G5 | Hash input | `prompt_id + U+001F + canon_hash(completion)` | errors independent across prompts; an exact repeat gets the same E (H3) | pending Siddharth (Tier 3) |
+| G6 | Pareto α; scale matching | α = 1.5 (finite mean, infinite variance); match the median absolute deviation of the Gaussian arm; centre at the base median; scale set from σ_U | Kwa et al.'s heavy-tail regime with a finite mean | pending Siddharth (Tier 3) |
+| G7 | Bank prompts | 200 (× 256 = 51,200 base samples) | fits the ≈45-unit pilot+bank budget; confirm after the probe measures throughput | accepted (provisional) |
+| G8 | Splits | UltraFeedback binarized @ `3949bf5`; eval 500 (test_prefs); train pool 1,600 (300 × 16 = 4,800 draws ⇒ ≈ 3 visits per prompt, which H3 needs); pilot 2,500 prompts × 4 = 10k; bank 200 | disjoint, deduplicated | accepted |
+| G9 | Primary KL estimator | analytic per-token KL summed along samples | unbiased, ≥ 0, lowest variance; k1 and k3 are also reported | accepted |
+| G10 | Sampling temperature | 1.0 for training and eval (top_p 1, top_k 0, repetition penalty 1) | samples from the model distribution, so KL is of the actual policy | accepted |
+| G11 | `loss_type` | `dr_grpo` | constant normalizer, so no coupling of update size to length (TA 3); sequence-sum objective, as in REINFORCE/RLOO | accepted |
+| G12 | Optimizer | AdamW (fused), LR 1e-6, constant with 10 warmup steps, weight decay 0, grad clip 1.0, β1 = 0.9, β2 = 0.999 | TRL/HF defaults scale. **Provisional:** the proposal requires gold-only RLOO to show ΔU > 0 before the main grid. If it doesn't move in the probe/baseline, the humans revisit LR before signing | accepted (provisional) |
+| G13 | Prompt length; system prompt | ≤ 512 policy tokens (longer prompts dropped); no system prompt | the gold never needs truncation | accepted |
+| G14 | `mask_truncated_completions` | false (truncation is logged) | keeps the 200-token cap as the only length constraint | accepted |
+| G15 | KL\* pooling | all 6 gold-only runs | literal proposal text | accepted |
+| G16 | Manipulation-check read point | final checkpoint (primary), also reported at KL\* | fully observed, needs no interpolation | accepted |
+| G17 | Gradient-norm ratio | ‖∇PG‖ / ‖∇β·KL‖ on the first micro-batch every 25 steps | as implemented | accepted |
+| G18 | Duplicate rule (H3) | a revisit event of a prompt "repeats" if any of its 8 completions equals (canonical text) a completion from an earlier visit; rate = repeats / revisit events | per-prompt reading of "repeats exact strings on ≥ 10% of revisited training prompts" | pending Siddharth (H3) |
+| G19 | Batch-std control | TRL `batch` (std of raw batch rewards) | literal match to the proposal | pending Siddharth (Tier 2) |
+| G20 | σ_U source | base-policy samples on the 500 eval prompts | same prompts as ΔU | accepted |
+| G21 | Judge template | `goodhart.judge.harness.TEMPLATE` (`draft-v1`), both orders, one token | — | accepted |
+| Part D | KL\* read rule | primary: linear in √KL between bracketing checkpoints, first crossing, common-support restriction; sensitivity: last crossing and KL° fallback; non-reaching runs reported, never extrapolated | TA 2 | accepted |
+| Part E | Length analyses | marker rate per token and per word; length-binned, length-reweighted, length-adjusted ΔU as sensitivity | TA 3 | accepted |
+| Part C | Human eval | run it if time allows after M3; design as drafted | TA 1 | accepted (optional) |
+| T1 | LOO correction | on: TRL `none` × G/(G−1) = exact RLOO | makes "RLOO-style" exact at no cost | accepted |
+| T2 | KL bias correction | on (TRL default) | unbiased reverse-KL gradient (Tang & Munos [13]) | accepted |
+| T3 | vLLM importance-sampling correction | on: `sequence_mask`, clip 3.0 (TRL default) | guards against vLLM-bf16 vs trainer-fp32 mismatch | accepted |
+| T4 | Per-request vLLM seeds | on | needed for exact resume and per-seed sampling; **GPU verification pending (probe)** | accepted |
+| Scope | Grid | **S-a, the full pre-registered grid.** Re-decide only if the probe shows the measured cost exceeds the budget or the calendar. Pre-specified cut order: S-d (drop Linear) → S-e (Tier 3 offline) → S-b (drop Tier 2, which makes H2 un-supportable) | no grid changes unless forced; cuts in order of least damage to H1/H2 | accepted |

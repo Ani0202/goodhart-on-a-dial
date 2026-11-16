@@ -166,8 +166,10 @@ def test_main_status_forbids_placeholders() -> None:
     cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml", {"run": {"seed": 0, "status": "main"}})
     with pytest.raises(ValueError):
         build_grpo_args(cfg, "/tmp/x", placeholders=PROBE_PLACEHOLDERS)
-    with pytest.raises(ValueError, match="UNSET"):
-        build_grpo_args(cfg, "/tmp/x")
+    args = build_grpo_args(cfg, "/tmp/x")  # trainer settings accepted 2026-11-16 (docs/decisions.md)
+    assert (args.loss_type, args.learning_rate, args.temperature, args.use_bias_correction_kl) == (
+        "dr_grpo", 1e-6, 1.0, True)
+    assert build_dial_options(cfg).loo_correction is True
 
 
 def test_dial_options_loo_only_for_none() -> None:
