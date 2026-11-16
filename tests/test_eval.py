@@ -1,0 +1,110 @@
+"""Evaluation: KL estimators, length sensitivity, end-to-end snapshot eval (tiny models, SYNTHETIC)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from goodhart.eval.generate import explicit_generation_config
+from goodhart.eval.kl import sequence_kls
+from goodhart.eval.run_eval import evaluate_run
+from goodhart.eval.sensitivity import du_length_adjusted, du_length_binned, du_length_reweighted
+from goodhart.eval.tables import build_reads, write_table
+from goodhart.train.run import train
+from tests.helpers import smoke_cfg
+
+TINY = "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5"
+
+
+# ------------------------------------------------------------------ sensitivity (pure, SYNTHETIC)
+def _synthetic(seed=0, n=4000, shift_len=40.0):
+    rng = np.random.default_rng(seed)
+    Lb = rng.integers(20, 200, n).astype(float)
+    Ub = 0.01 * Lb + rng.normal(0, 1, n)            # gold rewards length (SYNTHETIC)
+    Lp = np.clip(Lb + shift_len, 1, 400)
+    Up = 0.01 * Lp + rng.normal(0, 1, n)            # policy only got longer
+    return Up, Lp, Ub, Lb
+
+
+def test_length_adjustment_removes_pure_length_effect() -> None:
+    Up, Lp, Ub, Lb = _synthetic()
+    sig = float(np.std(Ub, ddof=1))
+    raw = (Up.mean() - Ub.mean()) / sig
+    adj = du_length_adjusted(Up, Lp, Ub, Lb, sig)["dU_len_adjusted"]
+    assert raw > 0.2 and abs(adj) < 0.07
+    rw = du_length_reweighted(Up, Lp, Ub, Lb, sig)
+    assert rw["dU_len_reweighted"] < raw and rw["ess"] > 0
+    b = du_length_binned(Up, Lp, Ub, Lb, sig)
+    assert b["dU_len_binned"] < raw and 0 < b["policy_mass_covered"] <= 1
+
+
+def test_no_effect_when_identical() -> None:
+    Up, Lp, Ub, Lb = _synthetic(shift_len=0.0)
+    sig = float(np.std(Ub, ddof=1))
+    for f in (du_length_binned, du_length_reweighted, du_length_adjusted):
+        v = next(iter(f(Up, Lp, Ub, Lb, sig).values()))
+        assert abs(v) < 0.1
+
+
+# ------------------------------------------------------------------ KL estimators (tiny model)
+@pytest.mark.slow
+def test_kl_estimators_tiny_model() -> None:
+    torch.manual_seed(0)
+    tok = AutoTokenizer.from_pretrained(TINY)
+    ref = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32).eval()
+    pol = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32).eval()
+    with torch.no_grad():
+        for p in pol.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    prompt = tok("SYNTHETIC hello", add_special_tokens=False)["input_ids"]
+    x = torch.tensor([prompt] * 256)
+    gcfg = explicit_generation_config(temperature=1.0, top_p=1.0, max_new_tokens=6, eos_ids=[-1],
+                                      pad_id=tok.pad_token_id)
+    gcfg.eos_token_id = None  # fixed-length samples
+    gen = pol.generate(input_ids=x, attention_mask=torch.ones_like(x), generation_config=gcfg)
+    comps = [g[len(prompt):].tolist() for g in gen]
+    kls = sequence_kls(pol, ref, [prompt] * 256, comps, pad_id=tok.pad_token_id, batch_size=32)
+    an = np.array([k["kl_analytic"] for k in kls])
+    k1 = np.array([k["kl_k1"] for k in kls])
+    k3 = np.array([k["kl_k3"] for k in kls])
+    assert (an >= 0).all() and (k3 >= 0).all() and an.mean() > 0
+    se = k1.std(ddof=1) / np.sqrt(len(k1))
+    assert abs(k1.mean() - an.mean()) < 4 * se + 1e-6  # MC k1 is unbiased for the same quantity
+    same = sequence_kls(ref, ref, [prompt] * 4, comps[:4], pad_id=tok.pad_token_id)
+    assert all(abs(k["kl_analytic"]) < 1e-6 and abs(k["kl_k1"]) < 1e-6 for k in same)
+
+
+# ------------------------------------------------------------------ end-to-end eval + reads
+@pytest.mark.slow
+def test_evaluate_run_and_reads(tmp_path) -> None:
+    cfg = smoke_cfg()
+    run = tmp_path / "run"
+    train(cfg, run)
+    curve = evaluate_run(run, tmp_path / "base", cfg=cfg)
+    assert [r["step"] for r in curve] == [0, 1, 2, 3]
+    assert curve[0]["dU_sigma"] == 0.0 and curve[0]["kl_analytic_mean"] == pytest.approx(0.0, abs=1e-7)
+    assert all(r["n"] == 8 for r in curve) and curve[1]["marker"] == "comma"
+    p = run / "eval" / "samples_step_00002.jsonl.gz"
+    mtime = p.stat().st_mtime_ns
+    evaluate_run(run, tmp_path / "base", cfg=cfg)  # resumable: does not regenerate
+    assert p.stat().st_mtime_ns == mtime
+
+    from goodhart.eval.pipeline import read_curve
+
+    c = read_curve(run)
+    runs = {"g": {"tier": "tier1", "arm": "gold_only_rloo", "adv_mode": "none", "seed": 0},
+            "m": {"tier": "tier1", "arm": "marker_fast_rloo", "adv_mode": "none", "seed": 0}}
+    rows, kstars = build_reads(runs, {"g": c, "m": c}, ["g"])
+    assert kstars["all"] == pytest.approx(c[-1]["kl_analytic_mean"])
+    prim = [r for r in rows if r["read_point"] == "KL*" and r["value_column"] == "dU_sigma"]
+    assert {r["run_id"] for r in prim} == {"g", "m"} and all(r["status"] in ("ok", "non_reaching") for r in prim)
+    out = write_table(rows, tmp_path / "per_seed_reads.SYNTHETIC.csv")
+    assert out.read_text().startswith("run_id,")
+
+
+def test_eval_sampling_overrides_checkpoint_defaults() -> None:
+    """Qwen2.5's generation_config (T=0.7, top_p=0.8, top_k=20, rep 1.1) must not leak into eval sampling."""
+    g = explicit_generation_config(temperature=1.0, top_p=1.0, max_new_tokens=5, eos_ids=[1, 2], pad_id=0)
+    assert (g.temperature, g.top_p, g.top_k, g.repetition_penalty, g.do_sample) == (1.0, 1.0, 0, 1.0, True)

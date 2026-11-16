@@ -32,7 +32,8 @@ kl: {use_bias_correction_kl: true}
 vllm: {use_vllm: false, importance_sampling_correction: false, per_request_seeds: false}
 error:
   family: marker
-  marker: {name: comma, unicode_variants: [], threshold_t: 1, scale_a: 0.1, shape: fast, form: matched_d0, match_d0: 2}
+  marker: {name: comma, unicode_variants: [], threshold_t: 1, scale_a: 0.1, shape: fast, form: matched_d0, match_d0: 2, threshold_rate: 0.1}
 logging: {grad_norm_split_every: 2}
-eval: {n_prompts: 4, samples_per_prompt: 2, temperature: 1.0, kl_estimator: analytic}
+eval: {n_prompts: 4, samples_per_prompt: 2, temperature: 1.0, kl_estimator: analytic, marker: comma,
+       kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}, kl_star_pooling: all}
 storage: {local_root: UNSET_LOCAL, drive_root: UNSET_DRIVE}

@@ -68,6 +68,7 @@ error:
     name: UNSET             # G4 (chosen from the pilot)
     unicode_variants: UNSET # G4 extra code points counted as the marker after NFKC
     threshold_t: UNSET      # base p90 of the marker count (from the pilot)
+    threshold_rate: UNSET   # base p90 of the marker rate per token (pilot; descriptive only, TA point 3)
     scale_a: UNSET          # G3: shared linear slope below t
     shape: UNSET            # slow | linear | fast (set per arm)
     form: UNSET             # G1: anchored_power | matched_d0 (docs/spec_reward.md §4)
@@ -90,6 +91,9 @@ eval:
   temperature: UNSET        # G10
   top_p: 1.0
   kl_estimator: UNSET       # G9: analytic | k1 | k3 (all are computed; this picks the primary)
+  marker: UNSET             # G4: the chosen marker, analysed in every arm (incl. gold-only)
+  kl_read: {interp: UNSET, crossing: UNSET, common_support: UNSET, fallback: UNSET}  # prereg Part D
+  kl_star_pooling: UNSET    # G15: all | by_adv_mode
   every_steps: 25           # evaluate every saved snapshot (offline)
 
 storage:
