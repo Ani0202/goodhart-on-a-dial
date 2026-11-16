@@ -79,14 +79,23 @@ def test_loss_parts_sum_to_trl_loss(tmp_path, monkeypatch, loss_type) -> None:
     def checking(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         loss = orig(self, model, inputs, return_outputs, num_items_in_batch)
         pg, kl = self.loss_parts(model, inputs)
-        seen.append((float(loss), float(pg + self.beta * kl)))
+        mine = pg + self.beta * kl
+        params = [p for p in model.parameters() if p.requires_grad]
+        g_trl = torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
+        g_mine = torch.autograd.grad(mine, params, allow_unused=True)
+        flat = lambda gs: torch.cat([g.flatten() for g in gs if g is not None])  # noqa: E731
+        seen.append((float(loss), float(mine), flat(g_trl), flat(g_mine)))
         return loss
 
     monkeypatch.setattr(trainer_mod.DialGRPOTrainer, "compute_loss", checking)
     train(smoke_cfg(training={"loss_type": loss_type, "max_steps": 2}), tmp_path)
     assert seen
-    for a, b in seen:
-        assert a == pytest.approx(b, rel=1e-5, abs=1e-8)
+    for a, b, ga, gb in seen:
+        # on-policy the PG loss value is a near-cancelling sum (~ -mean(A) ~ 0), so compare the value
+        # loosely and the gradients (which carry the A * grad log pi signal) tightly
+        assert a == pytest.approx(b, abs=1e-6)
+        assert ga.norm() > 0
+        assert torch.allclose(ga, gb, rtol=1e-3, atol=1e-6 * float(ga.abs().max())), float((ga - gb).abs().max())
 
 
 # ------------------------------------------------------------------ exact resume
