@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from goodhart.config import (
+    FIXED_SETTINGS,
+    check_fixed_settings,
+    config_hash,
+    find_unset,
+    get,
+    load_config,
+    relevant_unset,
+    validate_for_status,
+)
+
+CONFIGS = Path(__file__).resolve().parents[1] / "configs"
+ARMS = sorted((CONFIGS / "arms").glob("*.yaml"))
+
+
+def test_every_arm_loads_and_keeps_fixed_settings() -> None:
+    assert len(ARMS) == 11
+    for arm in ARMS:
+        cfg = load_config(arm)
+        assert check_fixed_settings(cfg) == [], arm.name
+        assert cfg["run"]["arm"] == arm.stem
+
+
+def test_arms_differ_only_in_allowed_keys() -> None:
+    """Across arms only run.{tier,arm}, advantage.scale_rewards and error.* may differ."""
+
+    def flat(d, prefix=""):
+        out = {}
+        for k, v in d.items():
+            if isinstance(v, dict):
+                out.update(flat(v, f"{prefix}{k}."))
+            else:
+                out[f"{prefix}{k}"] = v
+        return out
+
+    flats = [flat(load_config(a)) for a in ARMS]
+    keys = set().union(*flats)
+    allowed = ("run.tier", "run.arm", "advantage.scale_rewards", "error.")
+    for k in keys:
+        vals = {repr(f.get(k)) for f in flats}
+        if len(vals) > 1:
+            assert k.startswith(allowed), f"{k} differs across arms: {vals}"
+
+
+def test_scale_rewards_modes() -> None:
+    modes = {a.stem: load_config(a)["advantage"]["scale_rewards"] for a in ARMS}
+    assert {m for k, m in modes.items() if k.endswith("_rloo")} == {"none"}
+    assert {m for k, m in modes.items() if k.endswith("_grpo")} == {"group"}
+    assert {m for k, m in modes.items() if k.endswith("_batch")} == {"batch"}
+
+
+def test_main_run_refuses_unset() -> None:
+    cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml", {"run": {"status": "main", "seed": 0}})
+    assert "training.loss_type" in relevant_unset(cfg)
+    with pytest.raises(ValueError, match="UNSET"):
+        validate_for_status(cfg)
+
+
+def test_relevant_unset_skips_other_family() -> None:
+    cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml")
+    rel = relevant_unset(cfg)
+    assert not any(k.startswith("error.hash.") for k in rel)
+    assert any(k.startswith("error.marker.") for k in rel)
+    assert len(find_unset(cfg)) > len(rel)
+
+
+def test_main_requires_prereg_sha() -> None:
+    cfg = load_config(CONFIGS / "smoke_cpu.yaml")
+    cfg["run"]["status"] = "main"
+    with pytest.raises(ValueError):
+        validate_for_status(cfg)
+
+
+def test_fixed_settings_values_match_proposal() -> None:
+    assert FIXED_SETTINGS["training.beta"] == 0.1
+    assert FIXED_SETTINGS["training.prompts_per_step"] * FIXED_SETTINGS["training.num_generations"] == 128
+    cfg = load_config(CONFIGS / "base.yaml")
+    assert get(cfg, "training.max_steps") == 300
+
+
+def test_config_hash_stable() -> None:
+    a = load_config(CONFIGS / "arms" / "gold_only_rloo.yaml")
+    b = load_config(CONFIGS / "arms" / "gold_only_rloo.yaml")
+    assert config_hash(a) == config_hash(b)

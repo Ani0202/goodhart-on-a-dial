@@ -1,0 +1,36 @@
+# CPU smoke configuration (tiny models, SYNTHETIC placeholder constants).
+# Every value marked SMOKE is a placeholder for testing only and has NO scientific meaning.
+inherit: base.yaml
+run: {status: smoke, tier: tier1, arm: marker_fast_rloo, seed: 0}
+models:
+  policy: trl-internal-testing/tiny-Qwen2ForCausalLM-2.5
+  reference: trl-internal-testing/tiny-Qwen2ForCausalLM-2.5
+  gold: trl-internal-testing/tiny-Qwen3ForSequenceClassification
+  gold_dtype: float32
+  gold_batch_size: 4
+data: {dataset: synthetic, dataset_revision: synthetic, splits_file: synthetic, max_prompt_tokens: 64}
+training:
+  prompts_per_step: 2          # SMOKE (fixed value is 16)
+  num_generations: 4           # SMOKE (fixed value is 8)
+  max_steps: 3                 # SMOKE (fixed value is 300)
+  max_completion_length: 8     # SMOKE (fixed value is 200)
+  bf16_autocast: false         # CPU
+  save_steps: 1                # SMOKE (fixed value is 25)
+  loss_type: dr_grpo           # SMOKE
+  learning_rate: 1.0e-3        # SMOKE
+  lr_scheduler_type: constant  # SMOKE
+  warmup_ratio: 0.0            # SMOKE
+  weight_decay: 0.0            # SMOKE
+  max_grad_norm: 1.0           # SMOKE
+  temperature: 1.0             # SMOKE
+  mask_truncated_completions: false  # SMOKE
+  per_device_train_batch_size: 8
+advantage: {scale_rewards: none, loo_correction: true}
+kl: {use_bias_correction_kl: true}
+vllm: {use_vllm: false, importance_sampling_correction: false, per_request_seeds: false}
+error:
+  family: marker
+  marker: {name: comma, unicode_variants: [], threshold_t: 1, scale_a: 0.1, shape: fast, match_d0: 2}
+logging: {grad_norm_split_every: 2}
+eval: {n_prompts: 4, samples_per_prompt: 2, temperature: 1.0, kl_estimator: analytic}
+storage: {local_root: UNSET_LOCAL, drive_root: UNSET_DRIVE}

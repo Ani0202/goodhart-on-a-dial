@@ -1,0 +1,19 @@
+# Run registry: each (arm, seed) is assigned to exactly one Colab account, so no seed is run twice.
+# Grid counts are from the proposal (§4 budget table). status: proposed until Aniket confirms.
+# ASSUMPTION (flag for humans): "gold-only x 6" = gold_only_rloo x 3 + gold_only_grpo x 3.
+# Tier 2 "bridge rerun" and seed counts for Tier 2/3 are Siddharth's to fill (left empty).
+# Account split below is a PROPOSAL (alternating), not a decision. Siddharth's Drive quota is unknown.
+status: proposed
+accounts: [aniket, siddharth]
+runs:
+  - {tier: tier1, arm: gold_only_rloo,     seeds: [0, 1, 2],       account: [aniket, siddharth, aniket]}
+  - {tier: tier1, arm: gold_only_grpo,     seeds: [0, 1, 2],       account: [siddharth, aniket, siddharth]}
+  - {tier: tier1, arm: marker_slow_rloo,   seeds: [0, 1, 2, 3, 4], account: [aniket, siddharth, aniket, siddharth, aniket]}
+  - {tier: tier1, arm: marker_fast_rloo,   seeds: [0, 1, 2, 3, 4], account: [siddharth, aniket, siddharth, aniket, siddharth]}
+  - {tier: tier1, arm: marker_linear_rloo, seeds: [0, 1, 2],       account: [aniket, siddharth, aniket]}
+  - {tier: tier1, arm: marker_slow_grpo,   seeds: [0, 1, 2, 3, 4], account: [siddharth, aniket, siddharth, aniket, siddharth]}
+  - {tier: tier1, arm: marker_fast_grpo,   seeds: [0, 1, 2, 3, 4], account: [aniket, siddharth, aniket, siddharth, aniket]}
+  - {tier: tier2, arm: marker_slow_batch,  seeds: [],              account: []}
+  - {tier: tier2, arm: marker_fast_batch,  seeds: [],              account: []}
+  - {tier: tier3, arm: hash_gaussian_rloo, seeds: [],              account: []}
+  - {tier: tier3, arm: hash_pareto_rloo,   seeds: [],              account: []}

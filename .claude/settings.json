@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./verify/**)",
+      "Edit(./verify/**)",
+      "Write(./verify/**)",
+      "Read(./stats/**)",
+      "Edit(./stats/**)",
+      "Write(./stats/**)",
+      "Bash(cat verify/*)",
+      "Bash(cat stats/*)",
+      "Bash(ls verify*)",
+      "Bash(ls stats*)",
+      "Read(./.env)"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+# Arm config: overrides configs/base.yaml. Only advantage.scale_rewards and the error arm differ across arms.
+inherit: ../base.yaml
+run: {tier: tier1, arm: gold_only_grpo}
+advantage: {scale_rewards: group}
+error: {family: none}

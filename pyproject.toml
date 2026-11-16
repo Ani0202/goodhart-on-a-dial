@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "goodhart"
+version = "0.1.0"
+description = "Goodhart on a Dial: reward-error shape vs gold-relative quality under KL-regularized RLOO/GRPO"
+requires-python = ">=3.11,<3.14"
+# Exact pins live in requirements/cpu.lock and requirements/colab.txt.
+dependencies = [
+  "torch==2.14.0",
+  "transformers==5.20.2",
+  "trl==1.18.0",
+  "accelerate==1.15.0",
+  "datasets==5.2.0",
+  "numpy",
+  "scipy",
+  "pandas",
+  "pyarrow",
+  "pyyaml",
+  "httpx",
+  "python-dotenv",
+  "matplotlib",
+]
+
+[project.optional-dependencies]
+gpu = ["vllm==0.33.0"]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+goodhart = ["py.typed"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["docs/proposal", "verify", "stats", "notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+  "slow: tests that load tiny HF models or run trainer steps (still CPU)",
+  "gpu: requires a CUDA GPU (skipped locally and in CI)",
+]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning", "ignore::FutureWarning", "ignore::UserWarning"]

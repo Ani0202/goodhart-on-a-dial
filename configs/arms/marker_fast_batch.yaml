@@ -1,0 +1,6 @@
+# Arm config: overrides configs/base.yaml. Only advantage.scale_rewards and the error arm differ across arms.
+# Tier 2 batch-std control (Siddharth's tier; config provided as shared infrastructure).
+inherit: ../base.yaml
+run: {tier: tier2, arm: marker_fast_batch}
+advantage: {scale_rewards: batch}
+error: {family: marker, marker: {shape: fast}}

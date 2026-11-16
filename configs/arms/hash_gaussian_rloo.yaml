@@ -1,0 +1,6 @@
+# Arm config: overrides configs/base.yaml. Only advantage.scale_rewards and the error arm differ across arms.
+# Tier 3 hash arm (Siddharth's tier; config provided as shared infrastructure).
+inherit: ../base.yaml
+run: {tier: tier3, arm: hash_gaussian_rloo}
+advantage: {scale_rewards: none}
+error: {family: hash, hash: {dist: gaussian}}

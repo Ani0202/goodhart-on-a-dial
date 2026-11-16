@@ -1,0 +1,58 @@
+# --- secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*token*.txt
+
+# --- data, runs, checkpoints, logs ---
+data/
+runs/
+outputs/
+checkpoints/
+ckpt*/
+snapshots/
+cache/
+judge_cache*/
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.parquet
+*.arrow
+*.jsonl.gz
+*.sqlite
+*.db
+logs/
+wandb/
+mlruns/
+
+# --- Colab / Drive mounts ---
+/content/
+content/
+drive/
+MyDrive/
+gdrive/
+
+# --- python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# --- OS / editor ---
+.DS_Store
+.vscode/
+.idea/
+
+# --- local scratch ---
+scratch/
+tmp/

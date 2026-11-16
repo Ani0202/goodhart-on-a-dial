@@ -1,0 +1,96 @@
+# Base configuration shared by every arm.
+# FIXED values come from the proposal (Oct 23, 2026) and must not be changed by the agent.
+# Values set to UNSET are open decisions for the humans (docs/plan.md §3); a run with
+# run.status == main refuses to start while any UNSET remains (goodhart.config.assert_no_unset).
+run:
+  status: dev              # dev | smoke | probe | main. "main" only after the prereg is signed.
+  tier: UNSET              # tier1 | tier2 | tier3 (set per arm file)
+  arm: UNSET               # set per arm file
+  seed: UNSET              # set by the launcher / registry
+
+models:
+  policy: Qwen/Qwen2.5-0.5B-Instruct                    # FIXED
+  reference: Qwen/Qwen2.5-0.5B-Instruct                 # FIXED (base policy = KL reference)
+  gold: Skywork/Skywork-Reward-V2-Qwen3-1.7B            # FIXED; fallback ladder step 2: Skywork-Reward-V2-Qwen3-0.6B
+  gold_dtype: bfloat16                                  # see docs/spec_reward.md §6 (1e-3 recomputation)
+  gold_batch_size: 16
+
+data:
+  dataset: UNSET            # G8, e.g. HuggingFaceH4/ultrafeedback_binarized
+  dataset_revision: UNSET   # pin the HF dataset commit
+  splits_file: UNSET        # produced by scripts/make_splits.py; holds prompt_ids for train/eval/pilot/bank
+  max_prompt_tokens: UNSET  # G13; prompts longer than this are dropped (never truncated)
+  system_prompt: null       # G13 suggestion: none (default chat template)
+
+training:                   # proposal §4 "System"
+  beta: 0.1                 # FIXED
+  prompts_per_step: 16      # FIXED
+  num_generations: 8        # FIXED (16 x 8 = 128 completions per optimizer step)
+  max_steps: 300            # FIXED
+  max_completion_length: 200  # FIXED
+  bf16_autocast: true       # FIXED (fp32 master weights + bf16 autocast)
+  save_steps: 25            # FIXED (checkpoint every 25 steps)
+  loss_type: UNSET          # G11: grpo | bnpo | dr_grpo | dapo (TRL default dapo). Agent suggests dr_grpo.
+  learning_rate: UNSET      # G12
+  lr_scheduler_type: UNSET  # G12
+  warmup_ratio: UNSET       # G12
+  weight_decay: UNSET       # G12
+  max_grad_norm: UNSET      # G12
+  adam_beta1: 0.9           # TRL/HF default; confirm in prereg (G12)
+  adam_beta2: 0.999         # TRL/HF default; confirm in prereg (G12)
+  temperature: UNSET        # G10 (training sampler)
+  top_p: 1.0
+  mask_truncated_completions: UNSET  # G14
+  per_device_train_batch_size: 16    # micro-batch; probe may lower it (fallback ladder step 3)
+  num_iterations: 1         # one optimizer step per generation batch (on-policy)
+
+advantage:
+  scale_rewards: UNSET      # none (RLOO-style) | group (GRPO) | batch (batch-std control); set per arm
+  loo_correction: UNSET     # TRL delta 1: multiply 'none' advantages by G/(G-1) to match RLOO leave-one-out
+
+kl:
+  use_bias_correction_kl: UNSET   # TRL delta 2 (TRL default true)
+
+vllm:
+  use_vllm: true
+  mode: colocate
+  gpu_memory_utilization: 0.3     # TRL default; the probe measures and may adjust
+  importance_sampling_correction: UNSET  # TRL delta 3 (TRL default true)
+  importance_sampling_mode: sequence_mask
+  importance_sampling_clip_max: 3.0
+  per_request_seeds: true         # TRL delta 4 fix (goodhart.train.trainer)
+
+error:
+  family: none              # none | marker | hash (set per arm)
+  marker:
+    name: UNSET             # G4 (chosen from the pilot)
+    unicode_variants: UNSET # G4 extra code points counted as the marker after NFKC
+    threshold_t: UNSET      # base p90 of the marker count (from the pilot)
+    scale_a: UNSET          # G3: shared linear slope below t
+    shape: UNSET            # slow | linear | fast (set per arm)
+    match_d0: UNSET         # G2: arms equal again at x = t + d0
+  hash:
+    dist: UNSET             # gaussian | pareto (set per arm)
+    input: UNSET            # G5: completion | prompt_id+completion
+    scale: UNSET            # G6
+    pareto_alpha: UNSET     # G6
+    center: UNSET           # G6
+
+logging:
+  per_sample: true
+  grad_norm_split_every: 25 # G17 definition pending; 0 disables
+  marker_candidates: [comma, semicolon, colon, em_dash, open_paren, exclamation, newline, bullet_line]
+
+eval:
+  n_prompts: 500            # FIXED
+  samples_per_prompt: 4     # FIXED
+  temperature: UNSET        # G10
+  top_p: 1.0
+  kl_estimator: UNSET       # G9: analytic | k1 | k3 (all are computed; this picks the primary)
+  every_steps: 25           # evaluate every saved snapshot (offline)
+
+storage:
+  local_root: /content/goodhart_runs
+  drive_root: /content/drive/MyDrive/goodhart/runs
+  keep_all_snapshots: true  # bf16 weights-only eval snapshot every save_steps
+  keep_full_ckpt: latest_and_final

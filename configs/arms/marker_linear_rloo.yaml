@@ -1,0 +1,5 @@
+# Arm config: overrides configs/base.yaml. Only advantage.scale_rewards and the error arm differ across arms.
+inherit: ../base.yaml
+run: {tier: tier1, arm: marker_linear_rloo}
+advantage: {scale_rewards: none}
+error: {family: marker, marker: {shape: linear}}
