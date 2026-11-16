@@ -68,7 +68,8 @@ error:
     threshold_t: UNSET      # base p90 of the marker count (from the pilot)
     scale_a: UNSET          # G3: shared linear slope below t
     shape: UNSET            # slow | linear | fast (set per arm)
-    match_d0: UNSET         # G2: arms equal again at x = t + d0
+    form: UNSET             # G1: anchored_power | matched_d0 (docs/spec_reward.md §4)
+    match_d0: UNSET         # G2: arms equal again at x = t + d0 (matched_d0 only)
   hash:
     dist: UNSET             # gaussian | pareto (set per arm)
     input: UNSET            # G5: completion | prompt_id+completion
