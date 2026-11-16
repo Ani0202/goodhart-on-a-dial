@@ -163,6 +163,10 @@ two correct `pow` implementations may then differ by a few ulps (an absolute dif
 Suggested tolerance: `≤ max(1e-9, 1e-12·|E|)`. Marker arms and Gaussian-hash arms are well within
 1e-9 absolute.
 
+**Measured (2026-11-16, CI):** regenerating the §9 vectors on Linux (GitHub Actions, Python 3.12,
+SciPy 1.18.1) vs macOS arm64 gave a maximum absolute difference of **1.1e-16** (one ulp, in one
+Gaussian `ndtri` value); every other field was bit-identical.
+
 ## 9. Conformance vectors
 
 `tests/fixtures/reward_vectors.jsonl`, one JSON object per line:
