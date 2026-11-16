@@ -11,8 +11,8 @@ PY = "code"
 CELLS = [
     (MD, """# Goodhart on a Dial — Colab launcher (one (arm, seed) per session)
 
-1. Runtime → Change runtime type → **L4** (or A100). 2. Colab secrets (key icon): add `HF_TOKEN`
-and `GITHUB_TOKEN` (fine-grained, read-only on `Ani0202/goodhart-on-a-dial`), enable notebook access.
+1. Runtime → Change runtime type → **L4** (or A100). 2. Colab secrets (key icon): add `GITHUB_TOKEN`
+(fine-grained, read-only on `Ani0202/goodhart-on-a-dial`) and enable notebook access; `HF_TOKEN` is optional.
 3. Set the parameters below, then Runtime → Run all. Re-running after a disconnect **resumes** from
 the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 
@@ -54,8 +54,14 @@ print("repo at", head)"""),
 # Restart is NOT needed unless pip replaced torch; if the next cell's version check fails, Runtime -> Restart and re-run all."""),
     (PY, """import os
 from google.colab import userdata
-os.environ['HF_TOKEN'] = userdata.get('HF_TOKEN') or ''
-assert os.environ['HF_TOKEN'], "add HF_TOKEN to Colab secrets"
+try:  # optional: every model/dataset used is public and ungated; a token only raises Hub rate limits
+    tok = userdata.get('HF_TOKEN')
+except Exception:
+    tok = None
+if tok:
+    os.environ['HF_TOKEN'] = tok
+print("HF token:", "set from secrets" if tok else "not set (public models only)")
+del tok
 from goodhart.colab import bootstrap
 env = bootstrap.check_gpu(); env['libs'] = bootstrap.check_versions(bootstrap.read_pins())
 print(env)"""),
