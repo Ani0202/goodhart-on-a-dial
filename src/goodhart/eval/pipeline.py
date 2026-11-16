@@ -38,10 +38,14 @@ def samples_path(run_dir: str | Path, step: int) -> Path:
 
 
 def score_samples(samples: Sequence[EvalSample], *, policy, ref, gold, pad_id: int, run_id: str, step: int,
-                  device: str = "cpu", kl_batch_size: int = 8, error_fn=None) -> list[dict[str, Any]]:
+                  device: str = "cpu", kl_batch_size: int = 8, error_fn=None,
+                  compute_kl: bool = True) -> list[dict[str, Any]]:
     U = gold.score([s.prompt for s in samples], [s.completion for s in samples])
-    kls = sequence_kls(policy, ref, [s.prompt_ids for s in samples], [s.completion_ids for s in samples],
-                       pad_id=pad_id, batch_size=kl_batch_size, device=device)
+    if compute_kl:
+        kls = sequence_kls(policy, ref, [s.prompt_ids for s in samples], [s.completion_ids for s in samples],
+                           pad_id=pad_id, batch_size=kl_batch_size, device=device)
+    else:  # base-policy samples (pilot, bank): KL to itself is 0 by definition
+        kls = [{"kl_analytic": 0.0, "kl_k1": 0.0, "kl_k3": 0.0}] * len(samples)
     rows = []
     for s, u, kl in zip(samples, U, kls, strict=True):
         nt = len(s.completion_ids)
