@@ -54,7 +54,17 @@ import sys
 LOCK = f"requirements/colab-py{sys.version_info.major}{sys.version_info.minor}.lock"
 print("installing from", LOCK)
 !pip install -q -r {LOCK} && pip install -q -e . --no-deps
-# Restart is NOT needed unless pip replaced torch; if the next cell's version check fails, Runtime -> Restart and re-run all."""),
+# The editable install is a .pth file, which a running kernel never re-reads; put src/ on the path
+# so this session can import goodhart (subprocesses such as scripts/probe.py see the .pth anyway).
+import importlib
+if "/content/goodhart-on-a-dial/src" not in sys.path:
+    sys.path.insert(0, "/content/goodhart-on-a-dial/src")
+importlib.invalidate_caches()
+import goodhart
+print("goodhart importable from", goodhart.__file__)
+# pip's "dependency conflicts" warnings about google-colab / cudf / gradio packages are expected:
+# those Colab extras are not used by this project.
+# If the next cell's version check fails, Runtime -> Restart session and re-run all."""),
     (PY, """import os
 from google.colab import userdata
 try:  # optional: every model/dataset used is public and ungated; a token only raises Hub rate limits
