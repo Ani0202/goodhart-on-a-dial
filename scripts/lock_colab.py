@@ -5,7 +5,14 @@ environment markers (platform_system, sys_platform, python_version, ...) are eva
 A lock produced on macOS is therefore wrong (it omitted torch's Linux-only nvidia-* deps).
 
     python scripts/lock_colab.py --write requirements/colab-py312.lock   # on Linux, Python 3.12
-    python scripts/lock_colab.py --check                                 # CI: regenerate and compare
+    python scripts/lock_colab.py --check                                 # CI: verify the committed lock
+
+--check verifies the committed lock without depending on what PyPI published today:
+  1. resolving the lock itself (with dependency resolution, on Linux) yields exactly the lock, so it is
+     closed under its dependencies (no Linux-only dep missing) and internally consistent;
+  2. every pin in requirements/colab.txt appears in the lock with the same version.
+A fresh resolution of colab.txt is also written to *.generated and its drift printed, for information
+only: new upstream releases of unpinned transitive deps do not make the committed lock wrong.
 """
 
 from __future__ import annotations
@@ -42,11 +49,24 @@ def resolve(req: Path) -> dict[str, str]:
         return {i["metadata"]["name"]: i["metadata"]["version"] for i in json.loads(report.read_text())["install"]}
 
 
+def canon(name: str) -> str:
+    return name.lower().replace("_", "-").replace(".", "-")
+
+
+def pins(text: str) -> dict[str, str]:
+    out = {}
+    for line in body(text):
+        name, _, ver = line.split("#")[0].strip().partition("==")
+        if ver:
+            out[canon(name)] = ver.strip()
+    return out
+
+
 def render(pkgs: dict[str, str]) -> str:
     py = f"{sys.version_info.major}.{sys.version_info.minor}"
     hdr = [f"# Full resolution of requirements/colab.txt for Colab: Linux x86_64, CPython {py}.",
            f"# Generated on {platform.system()} {platform.machine()} by scripts/lock_colab.py "
-           f"({time.strftime('%Y-%m-%d')}); CI regenerates and compares it."]
+           f"({time.strftime('%Y-%m-%d')}); CI verifies it (closure + colab.txt pins)."]
     return "\n".join(hdr + [f"{n}=={v}" for n, v in sorted(pkgs.items(), key=lambda kv: kv[0].lower())]) + "\n"
 
 
@@ -64,16 +84,29 @@ def main() -> None:
         print(f"wrote {out} ({len(body(text))} packages)")
         return
     if "--check" in sys.argv:
-        gen = ROOT / "requirements" / f"{lock_path().stem}.generated"
-        gen.write_text(text)
         cur = lock_path()
-        if not cur.exists() or body(cur.read_text()) != body(text):
-            old, new = set(body(cur.read_text())) if cur.exists() else set(), set(body(text))
-            print(f"{cur.name} is missing or stale. Only in committed: {sorted(old - new)[:40]}; "
-                  f"only in fresh resolution: {sorted(new - old)[:40]}")
+        if not cur.exists():
+            raise SystemExit(f"{cur.name} is missing; generate it with --write on Linux")
+        locked = pins(cur.read_text())
+        errors = []
+        closed = {canon(n): v for n, v in resolve(cur).items()}
+        if closed != locked:
+            errors.append(f"resolving {cur.name} itself does not reproduce it: only in lock "
+                          f"{sorted(set(locked.items()) - set(closed.items()))[:40]}; pulled in "
+                          f"{sorted(set(closed.items()) - set(locked.items()))[:40]}")
+        for n, v in pins((ROOT / "requirements" / "colab.txt").read_text()).items():
+            if locked.get(n) != v:
+                errors.append(f"colab.txt pins {n}=={v} but {cur.name} has {locked.get(n)}")
+        gen = ROOT / "requirements" / f"{cur.stem}.generated"
+        gen.write_text(text)
+        fresh = pins(text)
+        drift = sorted(f"{n} {locked.get(n)} -> {fresh.get(n)}" for n in set(locked) | set(fresh)
+                       if locked.get(n) != fresh.get(n))
+        print(f"info: upstream drift vs a fresh resolution today ({len(drift)}): {drift[:40]}")
+        if errors:
+            print("\n".join(errors))
             raise SystemExit(1)
-        print(f"{cur.name} matches a fresh Linux resolution ({len(body(text))} packages)")
-
+        print(f"{cur.name} OK: closed under dependencies on Linux, consistent with colab.txt ({len(locked)} packages)")
 
 if __name__ == "__main__":
     main()
