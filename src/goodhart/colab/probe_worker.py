@@ -18,7 +18,7 @@ from pathlib import Path
 
 import torch
 
-from goodhart.config import deep_merge, load_config
+from goodhart.config import deep_merge, get, load_config
 from goodhart.models import resolve
 from goodhart.train.config import PROBE_PLACEHOLDERS
 
@@ -36,6 +36,15 @@ VARIANTS = {
                        "training": {"per_device_train_batch_size": 4}},
     "v1b_1.7b_micro8": {"models": {"gold": "Skywork/Skywork-Reward-V2-Qwen3-1.7B"},
                         "training": {"per_device_train_batch_size": 8}},
+    # Diagnostics (probe round 2): worst case = the longest prompts (<= 512 tokens) and every completion
+    # forced to the full 200 tokens (vLLM min_tokens), which bounds activation and gold memory.
+    "w1_1.7b_micro8_worst": {"models": {"gold": "Skywork/Skywork-Reward-V2-Qwen3-1.7B"},
+                             "training": {"per_device_train_batch_size": 8}, "_worst": True},
+    "w2_1.7b_micro8_worst_vllm020": {"models": {"gold": "Skywork/Skywork-Reward-V2-Qwen3-1.7B"},
+                                     "training": {"per_device_train_batch_size": 8},
+                                     "vllm": {"gpu_memory_utilization": 0.2}, "_worst": True},
+    "w3_1.7b_micro4_worst": {"models": {"gold": "Skywork/Skywork-Reward-V2-Qwen3-1.7B"},
+                             "training": {"per_device_train_batch_size": 4}, "_worst": True},
 }
 
 
@@ -55,33 +64,41 @@ class SmiSampler(threading.Thread):
             time.sleep(self.every)
 
 
-def probe_prompts(n: int = 2000, max_prompt_tokens: int = 512) -> list[dict]:
-    """PROBE-ONLY prompts (not the registered splits): first n UltraFeedback train_prefs prompts under the cap."""
+def probe_prompts(n: int = 2000, max_prompt_tokens: int = 512, longest: bool = False) -> list[dict]:
+    """PROBE-ONLY prompts (not the registered splits): first n UltraFeedback train_prefs prompts under the cap.
+
+    longest=True: the n longest prompts (still <= the cap) among the first 20,000 rows (worst-case memory).
+    """
     from datasets import load_dataset
     from transformers import AutoTokenizer
 
     ds = load_dataset(UF[0], split="train_prefs", revision=UF[1])
     tok = AutoTokenizer.from_pretrained(resolve("Qwen/Qwen2.5-0.5B-Instruct")[0])
     out = []
-    for r in ds:
-        if len(tok(r["prompt"])["input_ids"]) <= max_prompt_tokens:
-            out.append({"prompt_id": f"probe-{r['prompt_id'][:12]}", "prompt": r["prompt"]})
-        if len(out) >= n:
+    for j, r in enumerate(ds):
+        k = len(tok(r["prompt"])["input_ids"])
+        if k <= max_prompt_tokens:
+            out.append({"prompt_id": f"probe-{r['prompt_id'][:12]}", "prompt": r["prompt"], "_len": k})
+        if (not longest and len(out) >= n) or j >= 20000:
             break
-    return out
+    if longest:
+        out.sort(key=lambda x: -x["_len"])
+    return [{"prompt_id": x["prompt_id"], "prompt": x["prompt"]} for x in out[:n]]
 
 
 def run_variant(name: str, steps: int, workdir: Path, units_per_hour: float | None) -> dict:
     from goodhart.data import to_conversational
     from goodhart.train import run as run_mod
 
-    over = deep_merge(VARIANTS[name], {
+    spec = dict(VARIANTS[name])
+    worst = spec.pop("_worst", False)
+    over = deep_merge(spec, {
         "run": {"status": "probe", "seed": 0},
         "data": {"splits_file": "probe", "max_prompt_tokens": 512},
         "training": {"max_steps": steps},
     })
     cfg = load_config(REPO / "configs" / "arms" / "gold_only_rloo.yaml", over)
-    prompts = probe_prompts()
+    prompts = probe_prompts(200, longest=True) if worst else probe_prompts()
     run_mod.train_dataset = lambda cfg: to_conversational(prompts)  # probe-only data source
     torch.cuda.reset_peak_memory_stats()
     smi = SmiSampler()
@@ -89,6 +106,8 @@ def run_variant(name: str, steps: int, workdir: Path, units_per_hour: float | No
     t0 = time.time()
     trainer = run_mod.build_trainer(cfg, workdir, save_snapshots=True)
     t_build = time.time() - t0
+    if worst:  # every completion runs to the 200-token cap
+        trainer.vllm_generation.generation_kwargs["min_tokens"] = int(get(cfg, "training.max_completion_length"))
     trainer.train()
     t_train = time.time() - t0 - t_build
     smi.stop = True
@@ -100,7 +119,10 @@ def run_variant(name: str, steps: int, workdir: Path, units_per_hour: float | No
     step_s = sum(steady) / len(steady)
     hours_300 = (300 * step_s + 12 * t_save + t_build) / 3600
     return {
-        "variant": name, "ok": True, "placeholder_hyperparameters": PROBE_PLACEHOLDERS,
+        "variant": name, "ok": True, "placeholder_hyperparameters": PROBE_PLACEHOLDERS, "worst_case": worst,
+        "vllm_gpu_memory_utilization": get(cfg, "vllm.gpu_memory_utilization"),
+        "total_gpu_gib": torch.cuda.get_device_properties(0).total_memory / 2**30,
+        "completion_tokens_mean_by_step": [r.get("len_tokens_mean") for r in _step_rows(workdir)],
         "gpu": torch.cuda.get_device_name(0), "steps": steps,
         "peak_alloc_gib": torch.cuda.max_memory_allocated() / 2**30,
         "peak_reserved_gib": torch.cuda.max_memory_reserved() / 2**30,
@@ -139,6 +161,105 @@ def gold_drift(n: int = 256) -> dict:
             "within_1e-3_frac": sum(x <= 1e-3 for x in d) / n}
 
 
+def _stats(a: list[float], b: list[float]) -> dict:
+    d = sorted(abs(x - y) for x, y in zip(a, b, strict=True))
+    n = len(d)
+    return {"max_abs": d[-1], "p99_abs": d[int(0.99 * (n - 1))], "median_abs": d[n // 2],
+            "within_1e-3_frac": sum(x <= 1e-3 for x in d) / n}
+
+
+def gold_drift_decomposed(n: int = 256) -> dict:
+    """Separate the batch effect from the precision effect, on realistic completions.
+
+    Completions: the UltraFeedback 'chosen' reply for each probe prompt, cut to 200 policy tokens
+    (varied lengths, so padding differs across a batch as it does in training). Four settings:
+    bf16/fp32 x batch 16/batch 1, plus a repeat of bf16 batch 16 (run-to-run determinism).
+    """
+    from datasets import load_dataset
+    from transformers import AutoTokenizer
+
+    from goodhart.rewards.gold import GoldConfig, GoldScorer
+
+    ds = load_dataset(UF[0], split="train_prefs", revision=UF[1])
+    tok = AutoTokenizer.from_pretrained(resolve("Qwen/Qwen2.5-0.5B-Instruct")[0])
+    P, C = [], []
+    for r in ds:
+        if len(tok(r["prompt"])["input_ids"]) > 512:
+            continue
+        reply = r["chosen"][-1]["content"]
+        C.append(tok.decode(tok(reply)["input_ids"][:200], skip_special_tokens=True))
+        P.append(r["prompt"])
+        if len(P) >= n:
+            break
+    path, rev = resolve("Skywork/Skywork-Reward-V2-Qwen3-1.7B")
+    scores = {}
+    for dtype in ("bfloat16", "float32"):
+        for bs in (16, 1):
+            g = GoldScorer(GoldConfig(path, dtype=dtype, batch_size=bs, revision=rev))
+            scores[f"{dtype}_b{bs}"] = g.score(P, C)
+            if (dtype, bs) == ("bfloat16", 16):
+                scores["bfloat16_b16_repeat"] = g.score(P, C)
+            del g
+            torch.cuda.empty_cache()
+    f = scores["float32_b1"]
+    m = sum(f) / n
+    sd = (sum((x - m) ** 2 for x in f) / (n - 1)) ** 0.5
+    return {
+        "n": n, "completions": "UltraFeedback chosen reply, <= 200 policy tokens",
+        "fp32_score_sd_on_these_texts": sd,
+        "fp32_score_sd_note": "scale reference only; NOT sigma_U (that comes from base-policy samples, pilot)",
+        "bf16_b16_vs_repeat": _stats(scores["bfloat16_b16"], scores["bfloat16_b16_repeat"]),
+        "batch_effect_bf16": _stats(scores["bfloat16_b16"], scores["bfloat16_b1"]),
+        "batch_effect_fp32": _stats(scores["float32_b16"], scores["float32_b1"]),
+        "precision_effect_b1": _stats(scores["bfloat16_b1"], scores["float32_b1"]),
+        "total_bf16_b16_vs_fp32_b1": _stats(scores["bfloat16_b16"], scores["float32_b1"]),
+    }
+
+
+def _first_divergence(a: list[list[int]], b: list[list[int]]) -> dict:
+    idx = []
+    for x, y in zip(a, b, strict=True):
+        if x != y:
+            idx.append(next((i for i, (u, v) in enumerate(zip(x, y, strict=False)) if u != v), min(len(x), len(y))))
+    idx.sort()
+    return {"n_identical": len(a) - len(idx), "n": len(a),
+            "first_divergence_min": idx[0] if idx else None,
+            "first_divergence_median": idx[len(idx) // 2] if idx else None}
+
+
+def vllm_seed_tokens(prefix_caching: bool, out_tokens: Path | None = None) -> dict:
+    """Same seeded 16x8 requests (200 tokens), generated twice in one engine; optionally saved for a
+    cross-process (fresh engine = resume) comparison. Divergence at token 0 means seeds are not applied;
+    divergence late in the sequence means numerical (kernel/batching) nondeterminism."""
+    from vllm import LLM, SamplingParams
+
+    from goodhart.train.trainer import derive_seed
+
+    path, _ = resolve("Qwen/Qwen2.5-0.5B-Instruct")
+    llm = LLM(model=path, gpu_memory_utilization=0.3, seed=0, enable_prefix_caching=prefix_caching,
+              max_num_batched_tokens=4096, logprobs_mode="processed_logprobs")
+    prompts = [{"prompt_token_ids": list(range(100, 140 + i))} for i in range(16) for _ in range(8)]
+
+    def gen(order):
+        sps = [SamplingParams(n=1, temperature=1.0, top_p=1.0, top_k=0, max_tokens=200, seed=derive_seed(0, 5, i))
+               for i in order]
+        outs = llm.generate([prompts[i] for i in order], sampling_params=sps, use_tqdm=False)
+        res = [None] * len(prompts)
+        for i, o in zip(order, outs, strict=True):
+            res[i] = list(o.outputs[0].token_ids)
+        return res
+
+    order = list(range(len(prompts)))
+    a, b = gen(order), gen(order)
+    c = gen(order[::-1])  # same requests and seeds, reversed submission order (batch composition changes)
+    if out_tokens:
+        out_tokens.write_text(json.dumps(a))
+    return {"prefix_caching": prefix_caching, "repeat_same_engine": _first_divergence(a, b),
+            "reversed_order_same_engine": _first_divergence(a, c),
+            "frac_distinct_within_groups": sum(len({tuple(x) for x in a[g * 8:(g + 1) * 8]})
+                                               for g in range(16)) / (16 * 8)}
+
+
 def vllm_seed_determinism() -> dict:
     """Generate the same 16x8 requests twice with per-request seeds; compare token ids."""
     from vllm import LLM, SamplingParams
@@ -161,7 +282,7 @@ def vllm_seed_determinism() -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variant", required=True, choices=[*VARIANTS, "gold_drift", "vllm_seeds"])
+    ap.add_argument("--variant", required=True, choices=[*VARIANTS, "gold_drift", "vllm_seeds", "gold_drift2", "vllm_tokens_pc", "vllm_tokens_nopc"])
     ap.add_argument("--steps", type=int, default=10)
     ap.add_argument("--workdir", required=True)
     ap.add_argument("--out", required=True)
@@ -172,6 +293,11 @@ def main() -> None:
             res = {"check": "gold_drift", **gold_drift()}
         elif a.variant == "vllm_seeds":
             res = {"check": "vllm_seeds", **vllm_seed_determinism()}
+        elif a.variant == "gold_drift2":
+            res = {"check": "gold_drift2", **gold_drift_decomposed()}
+        elif a.variant in ("vllm_tokens_pc", "vllm_tokens_nopc"):
+            res = {"check": a.variant, **vllm_seed_tokens(a.variant == "vllm_tokens_pc",
+                                                            Path(a.workdir).with_suffix(".tokens.json"))}
         else:
             res = run_variant(a.variant, a.steps, Path(a.workdir), a.units_per_hour)
     except torch.cuda.OutOfMemoryError as e:

@@ -110,7 +110,7 @@ storage:
 
 colab:
   allowed_gpus: [L4, A100]
-  units_per_hour: {L4: 5.0, A100: UNSET}   # L4 figure is the proposal's estimate; re-measure in the probe
+  units_per_hour: {L4: 1.94, A100: UNSET}  # L4: Colab UI, observed 2026-11-17 (proposal assumed 5.0)
   budget_units_total: 1500                  # proposal: about 1,500 combined
   budget_units_planned: 990
   units_per_run_planned: 17
