@@ -47,7 +47,7 @@ training:                   # proposal §4 "System"
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   top_p: 1.0
   mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  per_device_train_batch_size: 8     # P1 ACCEPTED 2026-11-17 (agent rec., Aniket): micro 16 OOMs on L4; 128/step kept via accumulation; conditional on probe round 2 headroom
+  per_device_train_batch_size: 8     # P1 ACCEPTED 2026-11-17 (agent rec., Aniket): micro 16 OOMs on L4; 128/step kept via accumulation; round 2: worst case fits with vLLM 0.2
   num_iterations: 1         # one optimizer step per generation batch (on-policy)
 
 advantage:
@@ -60,7 +60,7 @@ kl:
 vllm:
   use_vllm: true
   mode: colocate
-  gpu_memory_utilization: 0.3     # TRL default; the probe measures and may adjust
+  gpu_memory_utilization: 0.2     # P1 ACCEPTED 2026-11-17 (Aniket): probe round 2 worst case 19.78 of 22.03 GiB (0.3 left 0.18 GiB)
   importance_sampling_correction: true   # T3 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (TRL default)
   importance_sampling_mode: sequence_mask
   importance_sampling_clip_max: 3.0
@@ -100,7 +100,7 @@ eval:
   kl_star_pooling: all      # G15 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal: all 6 gold-only runs)
   every_steps: 25           # evaluate every saved snapshot (offline)
   gold_dtype: float32       # P2 ACCEPTED 2026-11-17 (agent rec., Aniket): confirmatory U scored in fp32 offline; check (2) applies to it
-  gold_batch_size: 16       # P2: kept at 16 if probe round 2 shows the fp32 batch effect << 1e-3, else 1
+  gold_batch_size: 16       # P2: probe round 2 fp32 batch-16 vs batch-1 p99 2.8e-5 (<< 1e-3)
 
 storage:
   local_root: /content/goodhart_runs

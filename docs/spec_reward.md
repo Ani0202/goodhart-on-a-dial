@@ -154,8 +154,21 @@ median 0.028, p99 0.108, max 0.178; 1.6 % within 1e-3.
 - **Confirmatory eval U** (`eval/samples_step_*.jsonl.gz`, the U behind ΔU, H1–H3): the same
   formatting and steps 1–5 above, with weights in `eval.gold_dtype` = **float32** and batches of
   `eval.gold_batch_size` rows in file order. The values used are recorded in
-  `eval/gold_scoring.json`. Check (2)'s 1e-3 applies to this U. Probe round 2 measures the fp32
-  batch-16 vs batch-1 effect; if it is not ≪ 1e-3, eval uses batch 1.
+  `eval/gold_scoring.json`. Check (2)'s 1e-3 applies to this U.
+
+Probe round 2 (Colab L4, 2026-11-17; 256 UltraFeedback chosen replies cut to ≤ 200 policy tokens):
+
+| Comparison | median | p99 | max | within 1e-3 |
+|---|---|---|---|---|
+| bf16 b16 vs the same run repeated | 0 | 0 | 0 | 100 % |
+| bf16: batch 16 vs batch 1 | 0.047 | 0.156 | 0.188 | 9.0 % |
+| fp32: batch 16 vs batch 1 | 6.9e-6 | 2.8e-5 | 3.6e-5 | 100 % |
+| batch 1: bf16 vs fp32 | 0.040 | 0.158 | 0.186 | 2.7 % |
+| bf16 b16 vs fp32 b1 | 0.038 | 0.143 | 0.215 | 1.2 % |
+
+So fp32 is batch-insensitive at the 1e-3 level and eval keeps batch 16. bf16 scoring is
+deterministic for an identical batch on the same GPU type, but it moves with batch composition.
+The fp32 SD of U on these texts is 3.51; that is a scale reference only, not σ_U.
 
 ## 7. Proxy reward
 

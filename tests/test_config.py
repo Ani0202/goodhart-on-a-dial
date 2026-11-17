@@ -96,3 +96,4 @@ def test_probe_decisions_p1_p2() -> None:
     cfg = load_config(CONFIGS / "base.yaml")
     assert get(cfg, "training.per_device_train_batch_size") == 8
     assert get(cfg, "eval.gold_dtype") == "float32" and get(cfg, "models.gold_dtype") == "bfloat16"
+    assert get(cfg, "vllm.gpu_memory_utilization") == 0.2  # P1, probe round 2 worst case
