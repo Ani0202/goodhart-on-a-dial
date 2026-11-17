@@ -50,7 +50,10 @@ head = subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "rev-parse", 
 assert head == COMMIT, (head, COMMIT)
 print("repo at", head)"""),
     (PY, """%cd /content/goodhart-on-a-dial
-!pip install -q -r requirements/colab.lock && pip install -q -e . --no-deps
+import sys
+LOCK = f"requirements/colab-py{sys.version_info.major}{sys.version_info.minor}.lock"
+print("installing from", LOCK)
+!pip install -q -r {LOCK} && pip install -q -e . --no-deps
 # Restart is NOT needed unless pip replaced torch; if the next cell's version check fails, Runtime -> Restart and re-run all."""),
     (PY, """import os
 from google.colab import userdata
