@@ -3,7 +3,7 @@
 # 2026-11-16 from PyPI metadata: vllm 0.33.0 requires torch==2.14.0 and transformers>=5.16.1,<5.21;
 # trl 1.18.0 requires vllm>=0.23,<0.34 for the [vllm] extra.
 # 2026-11-17: numpy 2.5.5 failed on Colab (ResolutionImpossible); fixed to 2.3.5 and the full Linux
-# resolution is frozen in requirements/colab.lock (checked in CI for cp312 and cp313, manylinux x86_64).
+# resolution is frozen in requirements/colab-py312.lock / colab-py313.lock, generated and checked on Linux in CI.
 torch==2.14.0
 transformers==5.20.2
 trl==1.18.0

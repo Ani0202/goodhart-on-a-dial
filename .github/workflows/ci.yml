@@ -27,11 +27,33 @@ jobs:
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements/cpu.lock
           pip install -e . --no-deps
-      - name: Colab lock resolves (Linux x86_64, cp312 + cp313; metadata only, nothing installed)
-        run: python scripts/lock_colab.py --check
       - name: Reward conformance vectors (cross-platform float check, prints diffs)
         run: python scripts/make_reward_vectors.py --check
       - name: Ruff
         run: ruff check src tests scripts
       - name: Pytest (CPU; GPU tests skipped)
         run: pytest -q -m "not gpu"
+
+  colab-lock:
+    # Regenerates the Colab lock on real Linux x86_64 interpreters and compares it with the committed
+    # requirements/colab-py3XX.lock (environment markers are evaluated on the host, so this must be Linux).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip
+      - name: Resolve requirements/colab.txt for Colab and compare with the committed lock
+        run: python scripts/lock_colab.py --check
+      - name: Upload the freshly generated lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colab-lock-py${{ matrix.python }}
+          path: requirements/*.generated
