@@ -27,6 +27,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements/cpu.lock
           pip install -e . --no-deps
+      - name: Colab lock resolves (Linux x86_64, cp312 + cp313; metadata only, nothing installed)
+        run: python scripts/lock_colab.py --check
       - name: Reward conformance vectors (cross-platform float check, prints diffs)
         run: python scripts/make_reward_vectors.py --check
       - name: Ruff
