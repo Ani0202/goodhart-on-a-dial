@@ -66,7 +66,8 @@ Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (20
     only 2–4 of 128 sequences match across processes. Prefix caching is not the cause. Confirms P3.
 
 ## Next steps
-1. Splits → Drive `data/splits.json`; 3-step GPU smoke (`MODE="smoke"`).
+1. 3-step GPU smoke (`MODE="smoke"`): the notebook creates Drive `data/splits.json` and checks its
+   SHA-256 (`e6e1976c…`, generated locally 2026-11-17: eval 500, train 1600, pilot 2500, bank 200).
 2. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
 3. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 

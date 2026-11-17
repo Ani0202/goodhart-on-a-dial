@@ -98,7 +98,17 @@ elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decom
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
 elif MODE in ("smoke", "train"):
-    over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 5.0}}}
+    # Splits (G7/G8/G13 accepted 2026-11-16): regenerated deterministically on first use and checked
+    # against the SHA-256 the agent got locally on 2026-11-17 (docs/decisions.md, G8).
+    SPLITS, SPLITS_SHA = f"{DRIVE_ROOT}/data/splits.json", "e6e1976caf5b909e882715710c35b9f761569648f0dd6b85c093741743f2a889"
+    import os
+    if not os.path.exists(SPLITS):
+        subprocess.run([sys.executable, "scripts/make_splits.py", "--out", SPLITS, "--train-size", "1600",
+                        "--pilot-prompts", "2500", "--bank-prompts", "200", "--max-prompt-tokens", "512"], check=True)
+    got = json.load(open(SPLITS))["sha256"]
+    assert got == SPLITS_SHA, f"splits.json sha256 {got} != expected {SPLITS_SHA}; do not train on it"
+    print("splits OK", got[:12])
+    over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 1.94}}}
     if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')
         over.update({"training": {"save_steps": 1}, "data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
     else:
