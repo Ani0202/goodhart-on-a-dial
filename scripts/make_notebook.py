@@ -19,7 +19,7 @@ the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
 pre-registration is signed**; requires `PREREG_SHA` and the registry assignment)."""),
     (PY, """# --- parameters ---
-MODE = "probe"          # probe | smoke | train | eval
+MODE = "probe"          # probe | probe_diag | smoke | train | eval
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
 ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
@@ -92,6 +92,11 @@ if MODE == "probe":
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_report.json").read()[:5000])
+elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decomposition, vLLM determinism
+    cmd = [sys.executable, "scripts/probe.py", "--diagnostics", "--out", f"{DRIVE_ROOT}/probe/probe_diag_report.json"]
+    if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
+    subprocess.run(cmd, check=True)
+    print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
 elif MODE in ("smoke", "train"):
     over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 5.0}}}
     if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')
@@ -110,7 +115,7 @@ elif MODE == "eval":
                     "--base-dir", f"{DRIVE_ROOT}/runs/base", "--engine", "vllm"], check=True)"""),
     (PY, """from google.colab import drive
 drive.flush_and_unmount()  # make sure every Drive write is flushed before the session ends
-print("Drive flushed. Bring back: probe_report.json or runs/<tier>/<arm>/seed<k>/results_bundle.zip")"""),
+print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json or runs/<tier>/<arm>/seed<k>/results_bundle.zip")"""),
 ]
 
 

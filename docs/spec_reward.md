@@ -143,10 +143,19 @@ U = scalar output of `Skywork/Skywork-Reward-V2-Qwen3-1.7B` (HF revision recorde
    right padding with the tokenizer's pad token.
 5. `U = float64(logits[i, 0])` (the float32/bf16 logit widened to float64).
 
-Recomputation tolerance target 1e-3 (check 2). bf16 batched scoring can drift with batch
-composition. The GPU probe measures |U(bf16, batched) − U(fp32, batch 1)| on 256 samples and
-reports it; if the 99th percentile exceeds 1e-3, the humans choose between fp32 gold, batch size
-1, or a looser tolerance (**flag**).
+Recomputation tolerance target 1e-3 (check 2). bf16 batched scoring drifts with batch
+composition. Measured on Colab L4 (2026-11-17, 256 canned texts): |U(bf16, batch 16) − U(fp32, batch 1)|
+median 0.028, p99 0.108, max 0.178; 1.6 % within 1e-3.
+
+**Decision P2 (accepted by Aniket 2026-11-17; Siddharth's sign-off pending):**
+- **Training reward** (sample logs `logs/samples/*`): U scored as above in `models.gold_dtype` =
+  bf16, batch 16, in log order. It is the U inside the logged R. It is *not* expected to match an
+  fp32 or batch-1 re-score to 1e-3.
+- **Confirmatory eval U** (`eval/samples_step_*.jsonl.gz`, the U behind ΔU, H1–H3): the same
+  formatting and steps 1–5 above, with weights in `eval.gold_dtype` = **float32** and batches of
+  `eval.gold_batch_size` rows in file order. The values used are recorded in
+  `eval/gold_scoring.json`. Check (2)'s 1e-3 applies to this U. Probe round 2 measures the fp32
+  batch-16 vs batch-1 effect; if it is not ≪ 1e-3, eval uses batch 1.
 
 ## 7. Proxy reward
 

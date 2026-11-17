@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import torch
@@ -68,8 +69,12 @@ class Evaluator:
         self.ref = AutoModelForCausalLM.from_pretrained(ref_path, revision=ref_rev, dtype=dtype).to(self.device).eval()
         if gold is None:
             gpath, grev = model_paths.resolve(get(cfg, "models.gold"))
-            gold = GoldScorer(GoldConfig(gpath, dtype=get(cfg, "models.gold_dtype"), revision=grev,
-                                         batch_size=int(get(cfg, "models.gold_batch_size")), device=self.device))
+            # P2 (2026-11-17): the eval U that the hypotheses use is scored in eval.gold_dtype (fp32), not the
+            # training reward's bf16; falls back to models.* for configs without an eval.gold_* entry.
+            gold = GoldScorer(GoldConfig(gpath, dtype=get(cfg, "eval.gold_dtype", None) or get(cfg, "models.gold_dtype"),
+                                         revision=grev, device=self.device,
+                                         batch_size=int(get(cfg, "eval.gold_batch_size", None)
+                                                        or get(cfg, "models.gold_batch_size"))))
         self.gold = gold
         self.prompts = eval_prompts(cfg)
         self.temperature, self.top_p = _sampling(cfg, get(cfg, "run.status") != "main")
@@ -103,6 +108,12 @@ class Evaluator:
         rows = score_samples(samples, policy=policy, ref=self.ref, gold=self.gold, pad_id=self.tok.pad_token_id,
                              run_id=run_id, step=step, device=self.device, error_fn=self.error_fn)
         write_samples(out_dir, step, rows)
+        meta = samples_path(out_dir, step).parent / "gold_scoring.json"
+        if not meta.exists():
+            gc = getattr(self.gold, "cfg", None)
+            meta.write_text(json.dumps({"gold_dtype": getattr(gc, "dtype", None),
+                                        "gold_batch_size": getattr(gc, "batch_size", None),
+                                        "order": "log order (rows as written to samples_step_*.jsonl.gz)"}))
         return rows
 
 

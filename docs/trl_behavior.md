@@ -115,7 +115,8 @@ Resuming from `checkpoint-k` restores the model, optimizer, scheduler, RNG (`rng
 TRL sets `_buffered_inputs = None` on resume, so step k+1 is regenerated. `test_exact_resume_bitwise`
 crashes a run after step 3, resumes from checkpoint 2, and checks that the final weights, optimizer
 state and every logged sample (text, U, E, R, advantage, KL) are **bitwise equal** to an
-uninterrupted run.
+uninterrupted run. **CPU only.** On GPU with vLLM, resume is not bitwise reproducible (decision P3,
+2026-11-17; `docs/decisions.md`).
 
 ## 8. Sampling defaults from the checkpoint (finding, 2026-11-16)
 

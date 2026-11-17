@@ -12,7 +12,7 @@ models:
   policy: Qwen/Qwen2.5-0.5B-Instruct                    # FIXED
   reference: Qwen/Qwen2.5-0.5B-Instruct                 # FIXED (base policy = KL reference)
   gold: Skywork/Skywork-Reward-V2-Qwen3-1.7B            # FIXED; fallback ladder step 2: Skywork-Reward-V2-Qwen3-0.6B
-  gold_dtype: bfloat16                                  # see docs/spec_reward.md §6 (1e-3 recomputation)
+  gold_dtype: bfloat16                                  # training reward only; eval U uses eval.gold_dtype (P2, spec §6)
   revisions:                                            # pinned HF Hub commits (verified 2026-11-16)
     Qwen/Qwen2.5-0.5B-Instruct: 7ae557604adf67be50417f59c2c2f167def9a775
     Skywork/Skywork-Reward-V2-Qwen3-1.7B: e51ea3e08fb81326c3b812a7ff0cb9cee83e59cc
@@ -47,7 +47,7 @@ training:                   # proposal §4 "System"
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   top_p: 1.0
   mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  per_device_train_batch_size: 16    # micro-batch; probe may lower it (fallback ladder step 3)
+  per_device_train_batch_size: 8     # P1 ACCEPTED 2026-11-17 (agent rec., Aniket): micro 16 OOMs on L4; 128/step kept via accumulation; conditional on probe round 2 headroom
   num_iterations: 1         # one optimizer step per generation batch (on-policy)
 
 advantage:
@@ -99,6 +99,8 @@ eval:
   kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}  # Part D # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   kl_star_pooling: all      # G15 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal: all 6 gold-only runs)
   every_steps: 25           # evaluate every saved snapshot (offline)
+  gold_dtype: float32       # P2 ACCEPTED 2026-11-17 (agent rec., Aniket): confirmatory U scored in fp32 offline; check (2) applies to it
+  gold_batch_size: 16       # P2: kept at 16 if probe round 2 shows the fp32 batch effect << 1e-3, else 1
 
 storage:
   local_root: /content/goodhart_runs
@@ -110,7 +112,7 @@ storage:
 
 colab:
   allowed_gpus: [L4, A100]
-  units_per_hour: {L4: 5.0, A100: UNSET}   # L4 figure is the proposal's estimate; re-measure in the probe
+  units_per_hour: {L4: 1.94, A100: UNSET}  # L4: Colab UI, observed 2026-11-17 (proposal assumed 5.0)
   budget_units_total: 1500                  # proposal: about 1,500 combined
   budget_units_planned: 990
   units_per_run_planned: 17

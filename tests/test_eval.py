@@ -86,6 +86,10 @@ def test_evaluate_run_and_reads(tmp_path) -> None:
     assert [r["step"] for r in curve] == [0, 1, 2, 3]
     assert curve[0]["dU_sigma"] == 0.0 and curve[0]["kl_analytic_mean"] == pytest.approx(0.0, abs=1e-7)
     assert all(r["n"] == 8 for r in curve) and curve[1]["marker"] == "comma"
+    import json
+
+    gs = json.loads((run / "eval" / "gold_scoring.json").read_text())
+    assert gs["gold_dtype"] == "float32" and gs["gold_batch_size"] >= 1  # P2: recorded for check (2)
     p = run / "eval" / "samples_step_00002.jsonl.gz"
     mtime = p.stat().st_mtime_ns
     evaluate_run(run, tmp_path / "base", cfg=cfg)  # resumable: does not regenerate
