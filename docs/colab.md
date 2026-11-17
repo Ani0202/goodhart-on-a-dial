@@ -34,8 +34,10 @@ goodhart/
   it **refuses** to restart from scratch.
 - Resume restores the model, optimizer, scheduler, RNG, data order, step and duplicate tracker, and rebuilds
   the logs from the checkpoint's own copy. Verified bitwise on CPU with a simulated disconnect and a
-  wiped local disk (`tests/test_colab.py`). **Not yet verified on GPU with vLLM** (the probe checks
-  vLLM per-request-seed determinism).
+  wiped local disk (`tests/test_colab.py`). **On GPU, resume is not bitwise reproducible** (P3,
+  2026-11-17): seeded vLLM repeats differed in the probe, and CUDA kernels are nondeterministic.
+  A resumed run continues correctly from the checkpoint, but its later samples are not identical
+  to an uninterrupted run.
 
 ## Storage and upload budget (ESTIMATES, 2026-11-16)
 | Item | Estimate |

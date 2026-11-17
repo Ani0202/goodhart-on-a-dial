@@ -46,6 +46,11 @@ Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (20
     distinct (1.0).
 
   Round 2 diagnostics are written (`MODE="probe_diag"`) but have not run yet.
+- **2026-11-17** (Aniket) Accepted the agent's recommendations on the three probe items
+  (`docs/decisions.md` P1–P3):
+  - P1: L4 micro-batch 8, conditional on round 2
+  - P2: fp32 confirmatory eval U; check (2) applies to it (needs Siddharth's sign-off)
+  - P3: no bitwise resume claim on GPU
 
 ## Next steps
 1. Aniket: run probe round 2 (`MODE="probe_diag"`) and bring back `probe_diag_report.json`:
@@ -58,18 +63,12 @@ Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (20
 ## Open decisions (humans)
 Accepted on 2026-11-16 (`docs/decisions.md`). Still open:
 - marker, variants, t, a (pilot); hash-arm parameters (Siddharth); Siddharth's sign-off
-- **from the probe (2026-11-17):**
-  - **Fallback ladder:** micro 16 OOMs on L4. Prereg A8 orders the fallbacks A100 → 0.6B gold →
-    smaller micro-batch. L4 at micro 8 keeps the 1.7B gold and the same 128 samples per optimizer
-    step (gradient accumulation), but skips the A100 rung and has ≈ 0.1 GiB headroom.
-  - **Gold tolerance:** check (2) is 1e-3; the bf16 batch-16 drift is about 100× larger. Options:
-    fp32 or batch-1 gold, score the confirmatory eval U in fp32 offline, or a looser tolerance.
-  - **vLLM determinism (T4):** repeated seeded generation is not identical, so GPU resume is not
-    bitwise exact. Round 2 tells seeding failure apart from numerical nondeterminism.
+- P1–P3 (probe items) accepted 2026-11-17. P1 is conditional on probe round 2's worst-case
+  headroom; P2 changes the scope of check (2) and needs Siddharth's sign-off.
 
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.
 - 27B judge endpoint and credentials have not been provided (needed only for the real gold check).
 - Poster-session date is unknown (the schedule assumes week 10, ≈ Dec 1–4).
 - Siddharth's Drive quota is unknown; ask before storing runs on his account (≈ 18 GB/run estimated).
-- The three probe items above need human decisions before the prereg can fix the run setup.
+- Probe round 2 must confirm P1's memory headroom and P2's eval batch size before main runs.

@@ -107,7 +107,10 @@ the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial
 | T1 | `advantage.loo_correction` (TRL `none` = 7/8 of RLOO LOO) | | | |
 | T2 | `kl.use_bias_correction_kl` (ratio-weighted k3) | | | |
 | T3 | vLLM importance-sampling correction (mode, clip) | | | |
-| T4 | Per-request vLLM seeds (exact resume) | on | | |
+| T4 | Per-request vLLM seeds (seed-dependent sampling; no exact-resume claim on GPU, see P3) | on | | |
+| P1 | L4 fallback: micro-batch 8 (128 samples/step via accumulation); deviation from A8 order (skips A100) | accepted 2026-11-17, conditional on probe round 2 | | |
+| P2 | Training U bf16; confirmatory eval U fp32 offline; check (2) 1e-3 applies to the eval U | accepted 2026-11-17 (Aniket); Siddharth to sign | | |
+| P3 | GPU resume continues from the verified checkpoint; not bitwise reproducible on GPU | accepted 2026-11-17 | | |
 
 ---
 

@@ -89,3 +89,10 @@ def test_config_hash_stable() -> None:
     a = load_config(CONFIGS / "arms" / "gold_only_rloo.yaml")
     b = load_config(CONFIGS / "arms" / "gold_only_rloo.yaml")
     assert config_hash(a) == config_hash(b)
+
+
+def test_probe_decisions_p1_p2() -> None:
+    """P1/P2 (2026-11-17): micro 8 keeps 128 samples per step; eval U in fp32, training reward in bf16."""
+    cfg = load_config(CONFIGS / "base.yaml")
+    assert get(cfg, "training.per_device_train_batch_size") == 8
+    assert get(cfg, "eval.gold_dtype") == "float32" and get(cfg, "models.gold_dtype") == "bfloat16"
