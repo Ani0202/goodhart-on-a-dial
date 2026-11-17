@@ -37,7 +37,9 @@ goodhart/
   wiped local disk (`tests/test_colab.py`). **On GPU, resume is not bitwise reproducible** (P3,
   2026-11-17): seeded vLLM repeats differed in the probe, and CUDA kernels are nondeterministic.
   A resumed run continues correctly from the checkpoint, but its later samples are not identical
-  to an uninterrupted run.
+  to an uninterrupted run. Probe round 2: per-request seeds are applied (sequences diverge after a
+  median of 28–56 tokens), but vLLM's numerics vary with batch composition, so only 2–4 of 128
+  seeded sequences matched across processes.
 
 ## Storage and upload budget (ESTIMATES, 2026-11-16)
 | Item | Estimate |

@@ -51,24 +51,33 @@ Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (20
   - P1: L4 micro-batch 8, conditional on round 2
   - P2: fp32 confirmatory eval U; check (2) applies to it (needs Siddharth's sign-off)
   - P3: no bitwise resume claim on GPU
+- **2026-11-17** (Aniket, Colab L4) **Probe round 2** (`probe_diag_report.json`, PLACEHOLDER
+  hyperparameters). Worst case = the longest prompts (≤ 512 tokens), every completion forced to 200
+  tokens, 5 steps:
+  - micro 8, vLLM 0.3: peak 21.85 GiB of 22.03 (nvidia-smi); 29.5 s/step
+  - micro 8, vLLM 0.2: peak 19.78 GiB; 29.5 s/step. **Chosen by Aniket (P1).**
+  - micro 4, vLLM 0.3: peak 21.62 GiB; 29.7 s/step
+  - Per-run training time: 20.9 s/step (round 1, typical) to 29.5 s/step (worst case), i.e.
+    1.8–2.5 h ≈ 3.4–4.8 units at 1.94 units/h. Eval, Drive sync and setup are not measured yet.
+  - gold: fp32 batch 16 vs batch 1 p99 2.8e-5, so eval keeps batch 16 (P2). bf16 is
+    deterministic for an identical batch, but batch composition moves it by p99 0.156 and
+    precision by p99 0.158. The fp32 SD on the test texts is 3.51 (not σ_U).
+  - vLLM: seeds applied (median first divergence 28–56 tokens); numerics vary with batching, so
+    only 2–4 of 128 sequences match across processes. Prefix caching is not the cause. Confirms P3.
 
 ## Next steps
-1. Aniket: run probe round 2 (`MODE="probe_diag"`) and bring back `probe_diag_report.json`:
-   worst-case memory, the gold drift split into batch vs precision, vLLM determinism diagnosis.
-2. Humans: decide the three probe items under "Open decisions".
-3. Splits → Drive `data/splits.json`; 3-step GPU smoke (`MODE="smoke"`).
-4. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
-5. Siddharth's sign-off, dated predictions, then commit `docs/prereg.md`. Only then main runs.
+1. Splits → Drive `data/splits.json`; 3-step GPU smoke (`MODE="smoke"`).
+2. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
+3. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 
 ## Open decisions (humans)
 Accepted on 2026-11-16 (`docs/decisions.md`). Still open:
 - marker, variants, t, a (pilot); hash-arm parameters (Siddharth); Siddharth's sign-off
-- P1–P3 (probe items) accepted 2026-11-17. P1 is conditional on probe round 2's worst-case
-  headroom; P2 changes the scope of check (2) and needs Siddharth's sign-off.
+- P1–P3 (probe items) accepted 2026-11-17 and settled by round 2 (micro 8 + vLLM 0.2; fp32 eval U
+  at batch 16). P2 changes the scope of check (2) and needs Siddharth's sign-off.
 
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.
 - 27B judge endpoint and credentials have not been provided (needed only for the real gold check).
 - Poster-session date is unknown (the schedule assumes week 10, ≈ Dec 1–4).
 - Siddharth's Drive quota is unknown; ask before storing runs on his account (≈ 18 GB/run estimated).
-- Probe round 2 must confirm P1's memory headroom and P2's eval batch size before main runs.
