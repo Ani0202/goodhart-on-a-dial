@@ -124,8 +124,9 @@ class DialGRPOTrainer(GRPOTrainer):
         eos_ids = torch.tensor(getattr(self, "eos_token_ids", [self.processing_class.eos_token_id]), device=cids.device)
         has_eos = (torch.isin(cids, eos_ids) & cmask.bool()).any(-1)
         adv = out["advantages"].float()
-        is_seq, is_masked = is_fields(out.get("importance_sampling_ratio"), cmask,
-                                      str(getattr(self.args, "vllm_importance_sampling_mode", "")))
+        isf = is_fields(out.get("importance_sampling_ratio"), cmask,
+                        str(getattr(self.args, "vllm_importance_sampling_mode", "")),
+                        getattr(self.args, "vllm_importance_sampling_clip_max", None))
         step = self.state.global_step + 1
         G = self.num_generations
         pids = [r.prompt_id for r in recs]
@@ -150,8 +151,10 @@ class DialGRPOTrainer(GRPOTrainer):
                 "seq_kl_k1": float(k1[i]) if ref is not None else None,
                 "seq_kl_k3": float(k3[i]) if ref is not None else None,
                 "mean_entropy": float(mean_ent[i]),
-                "is_ratio_seq": float(is_seq[i]) if is_seq is not None else None,
-                "is_masked_tokens": int(is_masked[i]) if is_masked is not None else None,
+                "is_ratio_seq": float(isf["is_ratio_seq"][i]) if isf["is_ratio_seq"] is not None else None,
+                "is_weight_mean": float(isf["is_weight_mean"][i]) if isf["is_weight_mean"] is not None else None,
+                "is_masked_tokens": int(isf["is_masked_tokens"][i]) if isf["is_masked_tokens"] is not None else None,
+                "is_capped_tokens": int(isf["is_capped_tokens"][i]) if isf["is_capped_tokens"] is not None else None,
                 **dups[i], **rec.extras,
             }
             rows.append(row)
@@ -243,19 +246,26 @@ def install_seeded_generate(llm: Any, get_step, run_seed: int) -> None:
     llm.generate = seeded_generate
 
 
-def is_fields(isr: torch.Tensor | None, cmask: torch.Tensor, mode: str):
-    """Per-sample vLLM importance-sampling weight (sequence_* modes) and count of masked completion tokens.
+def is_fields(isr: torch.Tensor | None, cmask: torch.Tensor, mode: str, cap: float | None = None) -> dict:
+    """Per-sample summary of the vLLM importance-sampling weights TRL applied to the loss.
 
-    TRL multiplies each token's loss by ``importance_sampling_ratio``; in *_mask modes a ratio outside
-    [clip_min, clip_max] is set to 0, i.e. the sample (sequence_*) or token (token_*) gets no gradient.
+    TRL multiplies each token's loss by ``importance_sampling_ratio``: one weight per sequence in
+    sequence_* modes, one per token in token_* modes. *_mask modes set a ratio above the cap to 0 (no
+    gradient); *_truncate modes clamp it to the cap. Returns tensors (or None without vLLM IS):
+    is_ratio_seq (sequence_* only), is_weight_mean (mean weight over completion tokens),
+    is_masked_tokens (weight 0), is_capped_tokens (weight == cap, *_truncate only).
     """
+    keys = ("is_ratio_seq", "is_weight_mean", "is_masked_tokens", "is_capped_tokens")
     if isr is None:
-        return None, None
-    isr, m = isr.float(), cmask.bool()
-    if mode.startswith("sequence"):
-        seq = isr.reshape(isr.size(0), -1)[:, 0]
-        return seq, torch.where(seq == 0, m.sum(-1), torch.zeros_like(m.sum(-1)))
-    return None, ((isr == 0) & m).sum(-1)
+        return dict.fromkeys(keys)
+    m = cmask.bool()
+    n = m.sum(-1)
+    isr = isr.float()
+    seq = isr.reshape(isr.size(0), -1)[:, 0] if mode.startswith("sequence") else None
+    w = seq[:, None].expand(m.shape) if seq is not None else isr
+    capped = ((w == cap) & m).sum(-1) if (cap is not None and mode.endswith("truncate")) else None
+    return {"is_ratio_seq": seq, "is_weight_mean": (w * m).sum(-1) / n.clamp(min=1),
+            "is_masked_tokens": ((w == 0) & m).sum(-1), "is_capped_tokens": capped}
 
 
 def summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:

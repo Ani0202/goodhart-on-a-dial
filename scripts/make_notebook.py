@@ -16,13 +16,17 @@ CELLS = [
 3. Set the parameters below, then Runtime → Run all. Re-running after a disconnect **resumes** from
 the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 
+`MODE="pilot"` (decisions G8, SM1, SM3): 10k base samples (2,500 pilot prompts × 4) scored by the gold model,
+then `pilot_report.md`, then the gradient-norm calibration (RLOO/GRPO/batch-std, 10 lr-0 steps each) giving
+`gradnorm/clip_rule.json`. Re-running resumes (finished shards and modes are skipped).
+
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
 pre-registration is signed**; requires `PREREG_SHA` and the registry assignment). Non-main runs are stored under
 `runs/_<status>/…`, main runs under `runs/<tier>/…`. Re-running a finished run returns `already_complete` and
 never retrains. **Start each run in a fresh runtime** (Runtime → Disconnect and delete runtime): vLLM does not
 free GPU memory inside a kernel."""),
     (PY, """# --- parameters ---
-MODE = "probe"          # probe | probe_diag | smoke | train | eval
+MODE = "probe"          # probe | probe_diag | smoke | pilot | train | eval
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
 ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
@@ -101,7 +105,7 @@ elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decom
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
-elif MODE in ("smoke", "train"):
+if MODE in ("smoke", "train", "pilot"):
     # Splits (G7/G8/G13 accepted 2026-11-16): regenerated deterministically on first use and checked
     # against the SHA-256 the agent got locally on 2026-11-17 (docs/decisions.md, G8).
     SPLITS, SPLITS_SHA = f"{DRIVE_ROOT}/data/splits.json", "e6e1976caf5b909e882715710c35b9f761569648f0dd6b85c093741743f2a889"
@@ -110,8 +114,28 @@ elif MODE in ("smoke", "train"):
         subprocess.run([sys.executable, "scripts/make_splits.py", "--out", SPLITS, "--train-size", "1600",
                         "--pilot-prompts", "2500", "--bank-prompts", "200", "--max-prompt-tokens", "512"], check=True)
     got = json.load(open(SPLITS))["sha256"]
-    assert got == SPLITS_SHA, f"splits.json sha256 {got} != expected {SPLITS_SHA}; do not train on it"
+    assert got == SPLITS_SHA, f"splits.json sha256 {got} != expected {SPLITS_SHA}; do not use it"
     print("splits OK", got[:12])
+if MODE == "pilot":  # each step is its own process (vLLM keeps GPU memory until its process exits)
+    import time
+    from goodhart.colab.cost import append as ledger_append, units_estimate
+    t0, P = time.time(), f"{DRIVE_ROOT}/pilot"
+    subprocess.run([sys.executable, "scripts/base_samples.py", "--which", "pilot", "--splits", SPLITS, "--n", "4",
+                    "--temperature", "1.0", "--out", f"{P}/samples"], check=True)
+    print(f"samples done after {(time.time() - t0) / 60:.1f} min")
+    subprocess.run([sys.executable, "scripts/pilot_report.py", "--samples", f"{P}/samples", "--out", f"{P}/pilot_report.md"], check=True)
+    for m in ("rloo", "grpo", "batch"):
+        subprocess.run([sys.executable, "scripts/gradnorm_calib.py", "--mode", m, "--splits", SPLITS, "--steps", "10",
+                        "--out", f"{P}/gradnorm/{m}.json"], check=True)
+    subprocess.run([sys.executable, "scripts/gradnorm_calib.py", "--summarize", f"{P}/gradnorm"], check=True)
+    wall_h = (time.time() - t0) / 3600
+    ledger_append(f"{DRIVE_ROOT}/costs/ledger_{ACCOUNT}.csv", {
+        "run_id": "pilot", "account": ACCOUNT, "session_start": t0, "session_end": time.time(),
+        "wall_hours": round(wall_h, 4), "gpu": env["gpu_kind"], "steps_done": 0,
+        "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "pilot"})
+    print(f"pilot session {wall_h:.2f} h")
+    print(open(f"{P}/pilot_report.md").read())
+elif MODE in ("smoke", "train"):
     over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 1.94}}}
     if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')
         over.update({"training": {"save_steps": 1}, "data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
@@ -128,7 +152,8 @@ elif MODE == "eval":
                     "--base-dir", f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}", "--engine", "vllm"], check=True)"""),
     (PY, """from google.colab import drive
 drive.flush_and_unmount()  # make sure every Drive write is flushed before the session ends
-print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json or runs/[_<status>/]<tier>/<arm>/seed<k>/results_bundle.zip")"""),
+print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json, the pilot/ folder minus samples/ "
+      "(pilot_report.md/.json, gradnorm/*.json, samples/meta.json), or runs/[_<status>/]<tier>/<arm>/seed<k>/results_bundle.zip")"""),
 ]
 
 

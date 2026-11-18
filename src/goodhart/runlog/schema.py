@@ -32,8 +32,12 @@ SAMPLE_FIELDS: list[tuple[str, str, bool, str]] = [
     ("mean_entropy", "float64", True, "mean per-token entropy of pi over completion tokens"),
     ("is_ratio_seq", "float64|null", True, "vLLM importance-sampling weight on this sample's loss (sequence_* modes; "
      "0 = masked out; null without vLLM IS or in token_* modes) (added 2026-11-17)"),
+    ("is_weight_mean", "float64|null", True, "mean vLLM IS weight over completion tokens (null without vLLM IS) "
+     "(added 2026-11-18)"),
     ("is_masked_tokens", "int|null", True, "completion tokens whose IS weight is 0, i.e. no gradient (null without "
      "vLLM IS) (added 2026-11-17)"),
+    ("is_capped_tokens", "int|null", True, "completion tokens whose IS weight was clamped to the cap (*_truncate "
+     "modes; null otherwise) (added 2026-11-18)"),
     ("is_revisit", "bool", True, "prompt_id was drawn at an earlier step of this run"),
     ("dup_prev", "bool", True, "canon_sha256 equals a completion for the same prompt_id at an earlier step"),
     ("dup_in_group", "bool", True, "canon_sha256 equals an earlier row of the same group this step"),

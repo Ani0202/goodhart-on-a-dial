@@ -166,9 +166,16 @@ def test_main_status_forbids_placeholders() -> None:
     cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml", {"run": {"seed": 0, "status": "main"}})
     with pytest.raises(ValueError):
         build_grpo_args(cfg, "/tmp/x", placeholders=PROBE_PLACEHOLDERS)
-    args = build_grpo_args(cfg, "/tmp/x")  # trainer settings accepted 2026-11-16 (docs/decisions.md)
+    with pytest.raises(ValueError, match="max_grad_norm is UNSET"):  # SM1: set from the pilot calibration
+        build_grpo_args(cfg, "/tmp/x")
+    cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml",
+                      {"run": {"seed": 0, "status": "main"}, "training": {"max_grad_norm": 25.0}})
+    args = build_grpo_args(cfg, "/tmp/x")  # trainer settings accepted 2026-11-16/18 (docs/decisions.md)
     assert (args.loss_type, args.learning_rate, args.temperature, args.use_bias_correction_kl) == (
         "dr_grpo", 1e-6, 1.0, True)
+    assert args.max_grad_norm == 25.0
+    # SM2 (passed to GRPOConfig only when vLLM is on, i.e. on GPU; config.py build_grpo_args)
+    assert (cfg["vllm"]["importance_sampling_mode"], cfg["vllm"]["importance_sampling_clip_max"]) == ("token_truncate", 3.0)
     assert build_dial_options(cfg).loo_correction is True
 
 
@@ -213,9 +220,37 @@ def test_is_fields_sequence_and_token_modes() -> None:
     from goodhart.train.trainer import is_fields
 
     cmask = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]])
-    seq, masked = is_fields(torch.tensor([[1.2], [0.0], [2.9]]), cmask, "sequence_mask")
-    assert seq.tolist() == pytest.approx([1.2, 0.0, 2.9]) and masked.tolist() == [0, 2, 0]
+    f = is_fields(torch.tensor([[1.2], [0.0], [2.9]]), cmask, "sequence_mask", 3.0)
+    assert f["is_ratio_seq"].tolist() == pytest.approx([1.2, 0.0, 2.9])
+    assert f["is_masked_tokens"].tolist() == [0, 2, 0] and f["is_capped_tokens"] is None
+    assert f["is_weight_mean"].tolist() == pytest.approx([1.2, 0.0, 2.9])
     tok = torch.tensor([[1.0, 0.0, 1.1, 0.0], [0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]])
-    seq, masked = is_fields(tok, cmask, "token_mask")
-    assert seq is None and masked.tolist() == [1, 2, 0]  # padding positions never count
-    assert is_fields(None, cmask, "sequence_mask") == (None, None)
+    f = is_fields(tok, cmask, "token_mask", 3.0)
+    assert f["is_ratio_seq"] is None and f["is_masked_tokens"].tolist() == [1, 2, 0]  # padding never counts
+    tr = torch.tensor([[0.9, 3.0, 1.1, 3.0], [1.0, 3.0, 0.5, 0.5], [1.0, 1.0, 1.0, 1.0]])  # token_truncate, cap 3
+    f = is_fields(tr, cmask, "token_truncate", 3.0)
+    assert f["is_capped_tokens"].tolist() == [1, 1, 0] and f["is_masked_tokens"].tolist() == [0, 0, 0]
+    assert f["is_weight_mean"].tolist() == pytest.approx([5.0 / 3, 2.0, 1.0])
+    assert is_fields(None, cmask, "token_truncate", 3.0) == dict.fromkeys(
+        ("is_ratio_seq", "is_weight_mean", "is_masked_tokens", "is_capped_tokens"))
+
+
+@pytest.mark.slow
+def test_gradnorm_calibration_lr0_and_clip_rule(tmp_path) -> None:
+    """Rule SM1 on CPU (tiny models, SYNTHETIC prompts): lr 0 keeps the weights; one norm per step."""
+    from goodhart.train.calib import MODES, clip_rule, measure, mode_config
+    from tests.test_colab import SMOKE_OVER
+
+    res = []
+    for mode in MODES:
+        r = measure(mode_config(mode, overrides=SMOKE_OVER), tmp_path / mode, 2)
+        assert len(r["grad_norms"]) == 2 and r["weights_unchanged"]
+        assert all(np.isfinite(g) and g > 0 for g in r["grad_norms"])
+        assert not list((tmp_path / mode / "trainer").glob("checkpoint-*"))
+        res.append(r)
+    assert [r["scale_rewards"] for r in res] == ["none", "group", "batch"]
+    assert res[2]["arm"] == "calib_gold_only_batch"
+    rule = clip_rule(res)
+    assert rule["max_grad_norm"] == int(np.ceil(4 * max(r["median"] for r in res)))
+    with pytest.raises(ValueError):
+        clip_rule(res[:2])

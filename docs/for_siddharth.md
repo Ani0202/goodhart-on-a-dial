@@ -20,6 +20,12 @@ Flags already raised for you:
 - **Spec §6 / decision P2 (needs your sign-off):** the probe measured a bf16 batch-16 vs fp32
   batch-1 drift of p99 0.108 (target 1e-3). Aniket accepted: training reward stays bf16; the eval U
   that the hypotheses use is scored in fp32, and check (2) applies to that eval U.
+- **SM1 / SM2 (2026-11-18; need your sign-off, they touch Tier 2):** the gradient clip of 1.0 bound on
+  every smoke step (pre-clip norm 5–6). Under Adam, that makes the batch-std control mechanically
+  identical to RLOO, since both reduce to a per-step rescaling that the clip erases. Aniket accepted a
+  calibrated spike guard instead (`docs/decisions.md` SM1). The vLLM IS mode changes from `sequence_mask` to
+  `token_truncate` (SM2). The pre-clip norm is in `logs/steps/*` (`trl.grad_norm`), and the per-sample IS
+  weights are in the sample logs.
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the

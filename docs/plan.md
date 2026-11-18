@@ -71,7 +71,7 @@ Details and line references: `docs/trl_behavior.md`.
    (G−1)/G = 7/8 of RLOO leave-one-out. Flag `advantage.loo_correction` (multiply by G/(G−1)).
 2. KL term is k3 per token, and by default (`use_bias_correction_kl=True`) multiplied by the
    (differentiable) importance ratio. Flag `kl.use_bias_correction_kl`.
-3. With vLLM, importance-sampling correction is on by default (`sequence_mask`, clip 3.0). Flag `vllm.importance_sampling`.
+3. With vLLM, importance-sampling correction is on by default (`sequence_mask`, clip 3.0). Flag `vllm.importance_sampling`. (SM2, 2026-11-18: mode set to `token_truncate`.)
 4. Colocated vLLM engine is seeded with `process_index` (always 0 on 1 GPU), not `args.seed`;
    vLLM RNG is not checkpointed. Fix in `DialGRPOTrainer`: per-request seeds derived from
    (run seed, step, prompt index, generation index). GPU verification pending.

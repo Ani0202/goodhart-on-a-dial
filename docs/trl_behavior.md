@@ -82,7 +82,9 @@ length and `L` = `max_completion_length` = 200.
 - **Delta 3:** `vllm_importance_sampling_correction=True` by default, with mode `sequence_mask` and
   clip 3.0. TRL computes the trainer-side logps for every batch and multiplies the PG term by the
   vLLM→trainer importance ratio. Sequences whose ratio falls outside the clip range are masked.
-  Flag: `vllm.importance_sampling_correction` (**human decision T3**).
+  Flag: `vllm.importance_sampling_correction` (**human decision T3**). **SM2 (2026-11-18):** mode changed to
+  `token_truncate` (per-token ratio clamped at 3.0, no masking), because sequence-level masking drops long
+  samples more often (TA 3). The weights TRL applied are logged per sample (`is_weight_mean`, `is_capped_tokens`).
 - **Delta 4:** the colocated engine is created with `seed = process_index // tp_size`
   (`trl/generation/vllm_generation.py:398`), i.e. **0 for every run**. The run seed does not
   reach vLLM sampling, and the vLLM RNG is not checkpointed. Colocate sends 128 single-sample

@@ -69,7 +69,9 @@ Score `(prompt, completion)` with the gold model as in `docs/spec_reward.md` §6
 | `seq_kl_k3` | float64|null | yes | sum_t (exp(r)-r-1), r = log pi_ref - log pi (TRL's per-token KL, summed) |
 | `mean_entropy` | float64 | yes | mean per-token entropy of pi over completion tokens |
 | `is_ratio_seq` | float64|null | yes | vLLM importance-sampling weight on this sample's loss (sequence_* modes; 0 = masked out; null without vLLM IS or in token_* modes) (added 2026-11-17) |
+| `is_weight_mean` | float64|null | yes | mean vLLM IS weight over completion tokens (null without vLLM IS) (added 2026-11-18) |
 | `is_masked_tokens` | int|null | yes | completion tokens whose IS weight is 0, i.e. no gradient (null without vLLM IS) (added 2026-11-17) |
+| `is_capped_tokens` | int|null | yes | completion tokens whose IS weight was clamped to the cap (*_truncate modes; null otherwise) (added 2026-11-18) |
 | `is_revisit` | bool | yes | prompt_id was drawn at an earlier step of this run |
 | `dup_prev` | bool | yes | canon_sha256 equals a completion for the same prompt_id at an earlier step |
 | `dup_in_group` | bool | yes | canon_sha256 equals an earlier row of the same group this step |
