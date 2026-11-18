@@ -41,12 +41,12 @@ training:                   # proposal §4 "System"
   gradient_checkpointing: true  # TRL 1.18 GRPOConfig default (not in proposal); affects memory/time only
   optim: adamw_torch_fused  # TRL/HF default (G12)
   weight_decay: 0.0         # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  max_grad_norm: 1.0        # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  max_grad_norm: UNSET-SM1  # SM1 ACCEPTED 2026-11-18 (agent rec., Aniket): ceil(4 x largest median pre-clip grad norm at the base policy, gold-only RLOO/GRPO/batch; pilot session, scripts/gradnorm_calib.py); replaces G12's 1.0; Siddharth sign-off pending
   adam_beta1: 0.9           # TRL/HF default; confirm in prereg (G12)
   adam_beta2: 0.999         # TRL/HF default; confirm in prereg (G12)
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   top_p: 1.0
-  mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); re-confirmed 2026-11-18 (SM3, 48% of smoke samples truncated); Siddharth sign-off pending
   per_device_train_batch_size: 8     # P1 ACCEPTED 2026-11-17 (agent rec., Aniket): micro 16 OOMs on L4; 128/step kept via accumulation; round 2: worst case fits with vLLM 0.2
   num_iterations: 1         # one optimizer step per generation batch (on-policy)
 
@@ -61,9 +61,9 @@ vllm:
   use_vllm: true
   mode: colocate
   gpu_memory_utilization: 0.2     # P1 ACCEPTED 2026-11-17 (Aniket): probe round 2 worst case 19.78 of 22.03 GiB (0.3 left 0.18 GiB)
-  importance_sampling_correction: true   # T3 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (TRL default)
-  importance_sampling_mode: sequence_mask
-  importance_sampling_clip_max: 3.0
+  importance_sampling_correction: true   # T3 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  importance_sampling_mode: token_truncate  # SM2 ACCEPTED 2026-11-18 (agent rec., Aniket): replaces TRL's sequence_mask (length-dependent dropping, TA 3); Siddharth sign-off pending
+  importance_sampling_clip_max: 3.0         # TRL default cap, unchanged
   per_request_seeds: true         # TRL delta 4 fix (goodhart.train.trainer)
 
 error:

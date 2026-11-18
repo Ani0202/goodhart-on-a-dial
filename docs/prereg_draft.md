@@ -96,7 +96,7 @@ the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial
 | G9 | Primary sequence-KL estimator | analytic per-token KL summed along samples | | |
 | G10 | Train/eval sampling temperature | 1.0 / 1.0 | | |
 | G11 | TRL `loss_type` | `dr_grpo` | | |
-| G12 | LR, schedule, warmup, weight decay, grad clip | | | |
+| G12 | LR, schedule, warmup, weight decay (grad clip: see SM1) | | | |
 | G13 | Max prompt tokens; system prompt | 512, drop longer; none | | |
 | G14 | `mask_truncated_completions` | false | | |
 | G15 | KL\* pooling: all 6 gold-only runs vs per advantage mode | | | |
@@ -106,11 +106,14 @@ the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial
 | G20 | σ_U source | base-policy samples on the 500 eval prompts | | |
 | T1 | `advantage.loo_correction` (TRL `none` = 7/8 of RLOO LOO) | | | |
 | T2 | `kl.use_bias_correction_kl` (ratio-weighted k3) | | | |
-| T3 | vLLM importance-sampling correction (mode, clip) | | | |
+| T3 | vLLM importance-sampling correction (on, cap 3.0; mode: see SM2) | | | |
 | T4 | Per-request vLLM seeds (seed-dependent sampling; no exact-resume claim on GPU, see P3) | on | | |
 | P1 | L4 fallback: micro-batch 8 (128 samples/step via accumulation) + vLLM `gpu_memory_utilization` 0.2; deviation from A8 order (skips A100) | accepted 2026-11-17; probe round 2 worst case 19.78 of 22.03 GiB | | |
 | P2 | Training U bf16; confirmatory eval U fp32 offline, batch 16 (round 2: batch effect p99 2.8e-5); check (2) 1e-3 applies to the eval U | accepted 2026-11-17 (Aniket); Siddharth to sign | | |
 | P3 | GPU resume continues from the verified checkpoint; not bitwise reproducible on GPU | accepted 2026-11-17 | | |
+| SM1 | Grad clip = ceil(4 × largest median pre-clip grad norm at the base policy; gold-only RLOO/GRPO/batch, 10 lr-0 steps each); replaces 1.0, which bound on every smoke step and would make the batch-std control identical to RLOO | accepted 2026-11-18 (value from the pilot session); Siddharth to sign | | |
+| SM2 | vLLM IS mode `token_truncate` (cap 3.0) instead of `sequence_mask` (length-dependent dropping of whole samples) | accepted 2026-11-18; Siddharth to sign | | |
+| SM3 | 200-token cap unchanged; truncated completions kept in the loss (G14); truncation analysed descriptively (E4) | accepted 2026-11-18 | | |
 
 ---
 
@@ -172,6 +175,11 @@ sensitivity, is internally consistent; this is a suggestion only.
   (histogram ratio, weights clipped at 10). (c) *Length-adjusted:* per run, regress U on token
   length on base samples, and report ΔU of residuals.
   These are reported alongside the primary ΔU; they do not replace it.
+- **E4 Truncation (SM3, added 2026-11-18).** The 200-token cap is fixed, and about half of base completions reach
+  it (smoke). Report per run: the truncation rate over training steps and on the eval samples at each
+  checkpoint, and ΔU among complete (untruncated) eval samples as a sensitivity. This conditions on an
+  outcome-dependent subset, so it is descriptive only. The pilot reports U and marker counts for truncated vs
+  complete samples and the share of above-p90 samples that are truncated.
 - **E3 Pilot correlations (filled from the pilot, not before).**
 
 | Candidate marker | corr(count, length) | corr(rate, length) | corr(count, U) | corr(rate, U) | base p90 (count) | base p90 (rate) |

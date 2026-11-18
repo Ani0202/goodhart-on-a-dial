@@ -64,6 +64,26 @@ def test_pilot_compute_on_synthetic_rows() -> None:
     assert rep["markers"]["colon"]["corr_count_U"]["pearson"] is None  # constant marker
 
 
+def test_pilot_truncation_block() -> None:
+    """SYNTHETIC: truncated samples (length 200) score lower and carry more commas."""
+    rng = np.random.default_rng(1)
+    rows = []
+    for i in range(1000):
+        trunc = i % 2 == 0
+        L = 200 if trunc else int(rng.integers(20, 199))
+        c = int(rng.poisson(L / 20))
+        rows.append({"prompt_id": f"p{i // 4}", "sample_idx": i % 4, "U": float(rng.normal() - (1.0 if trunc else 0.0)),
+                     "n_tokens": L, "truncated": trunc, "mk_comma_count": c, "mk_comma_rate_tok": c / L,
+                     "mk_comma_rate_word": c / L})
+    rep = compute(rows, markers=("comma",))
+    t = rep["truncation"]
+    assert t["n_truncated"] == 500 and t["n_complete"] == 500 and rep["trunc_rate"] == 0.5
+    assert t["U_mean_truncated"] < t["U_mean_complete"] - 0.7 and t["corr_truncated_U"] < -0.3
+    cm = rep["markers"]["comma"]
+    assert cm["count_mean_truncated"] > cm["count_mean_complete"] and cm["frac_truncated_above_p90"] > 0.5
+    assert cm["partial_corr_count_U_given_len_trunc"] is not None and cm["count_max"] >= 10
+
+
 @pytest.mark.slow
 def test_base_shards_resumable_and_report(tmp_path) -> None:
     tok = AutoTokenizer.from_pretrained(TINY)

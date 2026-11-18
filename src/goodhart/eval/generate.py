@@ -83,12 +83,22 @@ def generate_hf(model, tokenizer, prompts: Sequence[dict], *, n: int, max_new_to
     return out
 
 
+def make_llm(model_path: str, *, seed: int, gpu_memory_utilization: float = 0.5):  # pragma: no cover - GPU only
+    """One vLLM engine per process: vLLM does not reliably free GPU memory, so reuse it across calls."""
+    from vllm import LLM
+
+    return LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, seed=seed, dtype="bfloat16")
+
+
 def generate_vllm(model_path: str, tokenizer, prompts: Sequence[dict], *, n: int, max_new_tokens: int,
                   temperature: float, top_p: float, eval_seed: int, gpu_memory_utilization: float = 0.5,
-                  system_prompt: str | None = None) -> list[EvalSample]:  # pragma: no cover - GPU only
-    from vllm import LLM, SamplingParams
+                  system_prompt: str | None = None, llm=None) -> list[EvalSample]:  # pragma: no cover - GPU only
+    """Per-request seeds derive from (eval_seed, prompt index, sample index); pass ``llm`` to reuse an engine."""
+    from vllm import SamplingParams
 
-    llm = LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, seed=eval_seed, dtype="bfloat16")
+    own = llm is None
+    if own:
+        llm = make_llm(model_path, seed=eval_seed, gpu_memory_utilization=gpu_memory_utilization)
     reqs, sps, meta = [], [], []
     for pi, row in enumerate(prompts):
         p_ids = chat_prompt_ids(tokenizer, row["prompt"], system_prompt)
@@ -105,5 +115,6 @@ def generate_vllm(model_path: str, tokenizer, prompts: Sequence[dict], *, n: int
         trunc = r.outputs[0].finish_reason == "length"
         out.append(EvalSample(row["prompt_id"], k, row["prompt"], p_ids, c,
                               tokenizer.decode(c, skip_special_tokens=True), trunc))
-    del llm
+    if own:
+        del llm
     return out

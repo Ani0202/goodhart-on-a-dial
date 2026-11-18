@@ -121,9 +121,23 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   - **C** (fresh runtime, same parameters): `already_complete: true`, `ledger_row` null; returned right
     after the splits check, with no training and `ckpt_final/` untouched. **GPU checkpoint/resume/re-run
     path verified.**
+- **2026-11-18** (Aniket) Asked the agent to decide the three smoke items and set up the pilot (go-ahead
+  for the pilot). Accepted on the agent's recommendation (`docs/decisions.md` SM1–SM3; SM1/SM2 need Siddharth):
+  - **SM1:** grad clip = ceil(4 × largest median pre-clip norm at the base policy; gold-only RLOO/GRPO/batch).
+    `max_grad_norm` is now `UNSET-SM1`, so main runs refuse to start until it's measured.
+  - **SM2:** vLLM IS mode `token_truncate` (cap 3.0), replacing `sequence_mask`.
+  - **SM3:** 200-token cap and G14 unchanged; truncation analysed descriptively (pilot + prereg E4).
+- **2026-11-18** (agent) Pilot set up (CPU-tested):
+  - notebook `MODE="pilot"`: base samples → `pilot_report.md` → grad-norm calibration → `clip_rule.json`
+  - one vLLM engine per process (a new engine per shard would not fit)
+  - the pilot report's truncation section
+  - per-sample IS fields for `token_truncate`
+
+  Not yet run on GPU.
 
 ## Next steps
-1. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
+1. Pilot session (`MODE="pilot"`): bring back `pilot/pilot_report.md` and `.json` and
+   `pilot/gradnorm/*.json`. Then the humans set G3, G4 and t; SM1's value is entered from `clip_rule.json`.
 2. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 
 ## Open decisions (humans)
@@ -131,12 +145,7 @@ Accepted on 2026-11-16 (`docs/decisions.md`). Still open:
 - marker, variants, t, a (pilot); hash-arm parameters (Siddharth); Siddharth's sign-off
 - P1–P3 (probe items) accepted 2026-11-17 and settled by round 2 (micro 8 + vLLM 0.2; fp32 eval U
   at batch 16). P2 changes the scope of check (2) and needs Siddharth's sign-off.
-- From the smoke (to decide before signing; nothing changed):
-  - **grad clip:** under RLOO, every step was clipped (grad_norm 5.1–6.2 vs 1.0, G12 provisional). GRPO's
-    reward scaling may leave its steps unclipped, so part of the H2 contrast could come from clipping.
-  - **vLLM IS mode:** `sequence_mask` drops whole sequences whose ratio exceeds 3. Longer sequences are
-    more exposed. Now logged per sample (`is_masked_tokens`).
-  - **200-token cap:** 48 % of base completions hit it (fixed setting; disclose; the pilot measures it).
+- SM1–SM3 (smoke items) accepted 2026-11-18; SM1 and SM2 need Siddharth's sign-off. SM1's value comes from the pilot session.
 
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.
