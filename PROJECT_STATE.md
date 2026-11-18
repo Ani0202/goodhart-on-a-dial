@@ -118,18 +118,25 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
     once, and the in-place load restores it through the shared embedding.
     - Reproduced on CPU with a tied tiny policy: same warning, and the stop/resume weights are
       bitwise equal to an uninterrupted run (`test_stop_after_then_resume_matches_uninterrupted[True]`).
-  - **C** (re-run of a finished run, expect `already_complete`): pending.
+  - **C** (fresh runtime, same parameters): `already_complete: true`, `ledger_row` null; returned right
+    after the splits check, with no training and `ckpt_final/` untouched. **GPU checkpoint/resume/re-run
+    path verified.**
 
 ## Next steps
-1. Resume test C (a fresh runtime, same parameters as B; expect `already_complete: true`, no training).
-2. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
-3. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
+1. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
+2. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 
 ## Open decisions (humans)
 Accepted on 2026-11-16 (`docs/decisions.md`). Still open:
 - marker, variants, t, a (pilot); hash-arm parameters (Siddharth); Siddharth's sign-off
 - P1–P3 (probe items) accepted 2026-11-17 and settled by round 2 (micro 8 + vLLM 0.2; fp32 eval U
   at batch 16). P2 changes the scope of check (2) and needs Siddharth's sign-off.
+- From the smoke (to decide before signing; nothing changed):
+  - **grad clip:** under RLOO, every step was clipped (grad_norm 5.1–6.2 vs 1.0, G12 provisional). GRPO's
+    reward scaling may leave its steps unclipped, so part of the H2 contrast could come from clipping.
+  - **vLLM IS mode:** `sequence_mask` drops whole sequences whose ratio exceeds 3. Longer sequences are
+    more exposed. Now logged per sample (`is_masked_tokens`).
+  - **200-token cap:** 48 % of base completions hit it (fixed setting; disclose; the pilot measures it).
 
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.
