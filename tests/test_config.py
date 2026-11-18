@@ -56,18 +56,20 @@ def test_scale_rewards_modes() -> None:
 
 
 def test_main_run_refuses_unset() -> None:
-    cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml", {"run": {"status": "main", "seed": 0}})
-    assert "error.marker.name" in relevant_unset(cfg)  # pending the pilot
+    cfg = load_config(CONFIGS / "arms" / "hash_pareto_rloo.yaml", {"run": {"status": "main", "seed": 0}})
+    assert "error.hash.scale" in relevant_unset(cfg)  # G6, pending Siddharth (Tier 3)
     assert "training.loss_type" not in relevant_unset(cfg)  # accepted 2026-11-16 (docs/decisions.md)
     with pytest.raises(ValueError, match="UNSET"):
         validate_for_status(cfg)
+    marker = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml", {"run": {"status": "main", "seed": 0}})
+    assert not any(k.startswith("error.marker.") for k in relevant_unset(marker))  # G3/G4/t decided 2026-11-18
 
 
 def test_relevant_unset_skips_other_family() -> None:
-    cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml")
+    cfg = load_config(CONFIGS / "arms" / "hash_pareto_rloo.yaml")
     rel = relevant_unset(cfg)
-    assert not any(k.startswith("error.hash.") for k in rel)
-    assert any(k.startswith("error.marker.") for k in rel)
+    assert not any(k.startswith("error.marker.") for k in rel)
+    assert any(k.startswith("error.hash.") for k in rel)
     assert len(find_unset(cfg)) > len(rel)
 
 

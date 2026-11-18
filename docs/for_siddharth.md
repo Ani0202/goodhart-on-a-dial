@@ -26,6 +26,10 @@ Flags already raised for you:
   calibrated spike guard instead (`docs/decisions.md` SM1). The vLLM IS mode changes from `sequence_mask` to
   `token_truncate` (SM2). The pre-clip norm is in `logs/steps/*` (`trl.grad_norm`), and the per-sample IS
   weights are in the sample logs.
+- **Pilot decisions (2026-11-18; need your sign-off):** marker `(` (open_paren, no extra Unicode
+  variants), t = 3, λ = 0.5 → a = 0.9793, and SM1's clip = 24. Numbers and reasons are in `docs/decisions.md`
+  (G3, G4, t, SM1). For your reward reimplementation: E = a·x for x ≤ 3; above, E = a·3·(x/3)^p with
+  p = ½, 1, 2 (Slow, Linear, Fast), x = count of `(` after canonicalization (`docs/spec_reward.md`).
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the

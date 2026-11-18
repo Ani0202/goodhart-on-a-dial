@@ -166,14 +166,10 @@ def test_main_status_forbids_placeholders() -> None:
     cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml", {"run": {"seed": 0, "status": "main"}})
     with pytest.raises(ValueError):
         build_grpo_args(cfg, "/tmp/x", placeholders=PROBE_PLACEHOLDERS)
-    with pytest.raises(ValueError, match="max_grad_norm is UNSET"):  # SM1: set from the pilot calibration
-        build_grpo_args(cfg, "/tmp/x")
-    cfg = load_config(ROOT / "configs/arms/marker_slow_rloo.yaml",
-                      {"run": {"seed": 0, "status": "main"}, "training": {"max_grad_norm": 25.0}})
     args = build_grpo_args(cfg, "/tmp/x")  # trainer settings accepted 2026-11-16/18 (docs/decisions.md)
     assert (args.loss_type, args.learning_rate, args.temperature, args.use_bias_correction_kl) == (
         "dr_grpo", 1e-6, 1.0, True)
-    assert args.max_grad_norm == 25.0
+    assert args.max_grad_norm == 24.0  # SM1 value from the pilot calibration (ceil(4 x 5.8208))
     # SM2 (passed to GRPOConfig only when vLLM is on, i.e. on GPU; config.py build_grpo_args)
     assert (cfg["vllm"]["importance_sampling_mode"], cfg["vllm"]["importance_sampling_clip_max"]) == ("token_truncate", 3.0)
     assert build_dial_options(cfg).loo_correction is True
