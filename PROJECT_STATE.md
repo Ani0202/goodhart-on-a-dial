@@ -163,12 +163,25 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   full-sequence fp32 logits for both models (8 × ≤712 × 152k ≈ 17 GB peak) next to the fp32 gold model.
   Fix (branch `aniket/eval-kl-memory`): logits only at completion positions, 512 rows at a time; CPU test
   matches the full-logit version to 1e-5.
+- **2026-11-18** (Aniket, Colab L4, commit 04d3048; agent read the files on Drive) **GPU eval test 2**, `_smoke` run,
+  resumed from test 1: **eval path verified on GPU** (base point + snapshots 1–3, 2,000 samples each; `eval/curve.csv`).
+  - Timing (observed, `eval/timing.jsonl`): scoring 339–345 s per snapshot (fp32 gold alone: 287 s on the base
+    point, which computes no KL); generation 85–89 s per snapshot when warm, 214–217 s for the first vLLM start
+    in a runtime. Session (steps 1–3) 0.40 h ≈ 0.78 units.
+  - Agent's extrapolation (not measured): 12 snapshots/run ≈ 12 × ~7.2 min + one cold start ≈ 1.5 h ≈ 2.9 units
+    per run, plus one base eval per status. With training at 3.4–4.8 units, ≈ 6.3–7.7 units per run.
+  - Values (PLACEHOLDER-era smoke run, gold_only_rloo, 3 steps): base σ_U on the 500 eval prompts = 4.4326
+    (fp32; provisional, the G20 value comes from the main base eval); truncation 59 %.
+    Step 1: KL exactly 0 (LR 0 at step 1, so weights equal the base) and ΔU = −0.010 σ_U. That difference
+    is from sampling alone (P3).
+    Steps 2/3: analytic KL 0.1533/0.1538 nats per sequence (k3 0.1543/0.1544; k1 −0.009/−0.005);
+    ΔU −0.021/−0.007 σ_U. Marker columns are empty because this run's config predates G4.
 
 ## Next steps
-1. GPU eval test on the `_smoke` run (`MODE="eval"`, `STATUS="smoke"`): base point + 3 snapshots; gives the
-   eval cost per step and a provisional σ_U on the 500 eval prompts. Then the main base-model eval (σ_U, G20).
-2. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
-   `docs/prereg.md`. Only then main runs (gold-only ×6 first: KL* and G12's ΔU > 0 check).
+1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
+   `docs/prereg.md`. Only then main runs: base eval (status main, gives σ_U, G20), gold-only ×6 (KL*, G12 ΔU > 0).
+2. Delete the stale Drive dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` (pre-`_smoke` layout) before
+   the main gold_only_rloo seed 0 run; otherwise the identity guard refuses it.
 
 ## Open decisions (humans)
 Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
