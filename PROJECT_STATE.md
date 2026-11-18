@@ -108,10 +108,20 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
     - per-sample `is_ratio_seq` / `is_masked_tokens` fields, plus a per-step `is_masked_frac`
   - The old smoke dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` is stale. It should be
     deleted; otherwise the identity guard blocks that main run.
+- **2026-11-17/18** (Aniket, Colab L4, commit ae50af0) **GPU resume test**, `runs/_smoke/tier1/gold_only_rloo/seed0`:
+  - **A** (`STOP_AFTER = 2`): stopped after step 2; `final_ckpt` null; 2 steps; 0.0743 h.
+  - **B** (fresh runtime): resumed from checkpoint-2 (restored from Drive), trained step 3 only,
+    finalized `ckpt_final/checkpoint-3`; 1 step; 0.0801 h.
+    - Step-3 loss 0.008453 (other runs: 0.072526, 0.050631; GPU nondeterminism, P3).
+    - Steps 1–2 losses were identical in all three sessions that ran them.
+  - B logged `missing keys: ['lm_head.weight']`. This is the tied head: the checkpoint stores it
+    once, and the in-place load restores it through the shared embedding.
+    - Reproduced on CPU with a tied tiny policy: same warning, and the stop/resume weights are
+      bitwise equal to an uninterrupted run (`test_stop_after_then_resume_matches_uninterrupted[True]`).
+  - **C** (re-run of a finished run, expect `already_complete`): pending.
 
 ## Next steps
-1. GPU resume test at the new commit: smoke with `STOP_AFTER = 2`, then a new runtime with
-   `STOP_AFTER = None` (expect a resume from checkpoint-2), then once more (expect `already_complete`).
+1. Resume test C (a fresh runtime, same parameters as B; expect `already_complete: true`, no training).
 2. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
 3. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 
