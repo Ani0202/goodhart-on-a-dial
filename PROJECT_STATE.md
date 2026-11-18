@@ -176,6 +176,13 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
     is from sampling alone (P3).
     Steps 2/3: analytic KL 0.1533/0.1538 nats per sequence (k3 0.1543/0.1544; k1 −0.009/−0.005);
     ΔU −0.021/−0.007 σ_U. Marker columns are empty because this run's config predates G4.
+- **2026-11-18** (Aniket, Colab L4, commit 99118ae; agent read the Drive listing) **Sample bank (G7), status dev**,
+  `MyDrive/goodhart/bank/_dev/`: all 20 shards (`eval/samples_step_00000..00019.jsonl.gz`, 10 prompts × 256 each)
+  and `meta.json` (200 prompts × 256, temperature 1.0, vLLM, gold bf16 batch 16, seed 20261116). Shards were
+  written 21:54–22:25 (≈ 95 s each); session 0.6114 h ≈ 1.19 units (ledger). Row counts and contents have not been
+  checked yet; the shard files are too large to read through the Drive connector. Non-main: whether this bank is
+  adopted after the prereg is signed is the humans' call. Its U is bf16; any bank sample used as a confirmatory
+  U would be rescored in fp32 (P2).
 
 ## Next steps
 1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
