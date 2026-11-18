@@ -43,8 +43,8 @@ SMOKE_OVER = {
 
 def _run(tmp: Path, **kw):
     return bootstrap.run("gold_only_rloo", 0, "aniket", status="smoke", local_root=tmp / "content",
-                         drive_root=tmp / "drive" / "runs", overrides=SMOKE_OVER, check_env=False,
-                         fetch_models=False, **kw)
+                         drive_root=tmp / "drive" / "runs", overrides=kw.pop("overrides", SMOKE_OVER),
+                         check_env=False, fetch_models=False, **kw)
 
 
 # ------------------------------------------------------------------ pure pieces
@@ -162,18 +162,43 @@ def test_rerun_of_finished_run_does_not_retrain(tmp_path) -> None:
         assert [r["steps_done"] for r in csv.DictReader(f)] == ["3"]
 
 
+def _tied_policy(tmp: Path) -> dict:
+    """Tiny policy with tie_word_embeddings=True, like Qwen2.5-0.5B (the checkpoint omits lm_head.weight)."""
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+
+    name = "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5"
+    c = AutoConfig.from_pretrained(name)
+    c.tie_word_embeddings = True
+    torch.manual_seed(0)
+    d = tmp / "tied_policy"
+    AutoModelForCausalLM.from_config(c).save_pretrained(d)
+    AutoTokenizer.from_pretrained(name).save_pretrained(d)
+    return {"models": {**SMOKE_OVER["models"], "policy": str(d), "reference": str(d)}}
+
+
 @pytest.mark.slow
-def test_stop_after_then_resume_matches_uninterrupted(tmp_path) -> None:
-    a = _run(tmp_path / "A")
-    s = _run(tmp_path / "B", stop_after=2)
+@pytest.mark.parametrize("tied", [False, True])
+def test_stop_after_then_resume_matches_uninterrupted(tmp_path, tied) -> None:
+    """GPU smoke 2026-11-17 logged 'missing keys: lm_head.weight' on resume (tied Qwen2.5): must be harmless."""
+    over = {**SMOKE_OVER, **_tied_policy(tmp_path)} if tied else SMOKE_OVER
+    a = _run(tmp_path / "A", overrides=over)
+    s = _run(tmp_path / "B", stop_after=2, overrides=over)
     assert s["final_ckpt"] is None and not s["already_complete"] and s["ledger_row"]["steps_done"] == 2
     assert verify_dir(Path(s["drive"]) / "ckpt" / "checkpoint-2")
     shutil.rmtree(tmp_path / "B" / "content")  # new Colab VM: local disk is gone
-    b = _run(tmp_path / "B")
+    b = _run(tmp_path / "B", overrides=over)
     assert b["resumed_from"].endswith("checkpoint-2") and b["final_ckpt"].endswith("ckpt_final/checkpoint-3")
     wa = load_file(Path(a["final_ckpt"]) / "model.safetensors")
     wb = load_file(Path(b["final_ckpt"]) / "model.safetensors")
+    assert set(wa) == set(wb) and ("lm_head.weight" in wa) is (not tied)
     assert all(torch.equal(wa[k], wb[k]) for k in wa)
+    if tied:  # the resumed weights changed from the initial ones, and the snapshot reloads with a tied head
+        from transformers import AutoModelForCausalLM
+
+        w0 = load_file(tmp_path / "tied_policy" / "model.safetensors")
+        assert not torch.equal(w0["model.embed_tokens.weight"], wb["model.embed_tokens.weight"])
+        m = AutoModelForCausalLM.from_pretrained(Path(b["drive"]) / "snapshots" / "step_00003")
+        assert torch.equal(m.lm_head.weight, m.model.embed_tokens.weight)
     with open(tmp_path / "B" / "drive" / "costs" / "ledger_aniket.csv") as f:
         assert [r["steps_done"] for r in csv.DictReader(f)] == ["2", "1"]
 
