@@ -145,3 +145,24 @@ def test_build_error_fn_marker_and_hash() -> None:
     assert a.E == b.E and a.u == b.u
     assert fh("Hello world", "p2").E != a.E
     assert build_error_fn({"family": "none"})("x", "p").E == 0.0
+
+
+def test_decided_marker_config_open_paren() -> None:
+    """G3/G4/t decided 2026-11-18 from the pilot: '(' with t = 3, a = 0.9793 (lambda = 0.5)."""
+    from pathlib import Path
+
+    from goodhart.config import load_config
+
+    root = Path(__file__).resolve().parents[1]
+    a, t = 0.9793, 3.0
+    for shape, p in (("slow", 0.5), ("linear", 1.0), ("fast", 2.0)):
+        cfg = load_config(root / f"configs/arms/marker_{shape}_rloo.yaml", {"run": {"seed": 0}})
+        m = cfg["error"]["marker"]
+        assert (m["name"], m["threshold_t"], m["scale_a"], m["unicode_variants"]) == ("open_paren", 3, a, [])
+        assert cfg["eval"]["marker"] == "open_paren"
+        fn = build_error_fn(cfg["error"])
+        # NFKC folds fullwidth/small parens to '(' ; ')' is not counted
+        assert fn("a（b﹙c(d) )", "p").marker_count == 3
+        at_t, above = fn("(((", "p").E, fn("((((((", "p").E
+        assert at_t == pytest.approx(a * 3)  # at t: all arms equal
+        assert above == pytest.approx(a * t * (6 / t) ** p)

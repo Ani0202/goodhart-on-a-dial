@@ -135,17 +135,31 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 
   Not yet run on GPU.
 
+- **2026-11-18** (Aniket, Colab L4, commit 9c66229; agent read the files on Drive) **Pilot session**,
+  status dev, 0.4354 h wall ≈ 0.84 units (ledger):
+  - base samples: 10,000 (2,500 pilot prompts × 4, temperature 1.0, vLLM, gold bf16 batch 16):
+    σ_U = 4.3052, mean U = −5.3748 (bf16 gold; the confirmatory σ_U is G20's fp32 base eval).
+    54.4 % truncated at 200 tokens; mean U truncated −6.97 vs complete −3.47.
+  - markers (`pilot/pilot_report.md`): `(` p90 count 3, 8.2 % above, partial r(count, U | len) 0.028,
+    r(count, len) 0.30; comma p90 12, partial −0.024, r(count, len) 0.62; semicolon and em_dash p90 = 0;
+    86–95 % of above-p90 samples are truncated for every marker.
+  - grad-norm calibration (10 lr-0 steps each, seed 0, weights unchanged): median pre-clip norm RLOO 5.821,
+    GRPO 1.941, batch-std 1.309 → rule SM1 gives max_grad_norm = 24 (`pilot/gradnorm/clip_rule.json`).
+- **2026-11-18** (Aniket) Decided on the agent's recommendation: **G4 marker `(`** (no extra variants),
+  **t = 3**, **G3 λ = 0.5 → a = 0.9793**; OK'd entering **SM1 = 24**. Entered in `configs/base.yaml`,
+  `docs/decisions.md`, `docs/prereg_draft.md` (branch `aniket/pilot-results`). Siddharth's sign-off pending.
+
 ## Next steps
-1. Pilot session (`MODE="pilot"`): bring back `pilot/pilot_report.md` and `.json` and
-   `pilot/gradnorm/*.json`. Then the humans set G3, G4 and t; SM1's value is entered from `clip_rule.json`.
-2. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
+1. Eval on GPU: one vLLM engine per process (run_eval creates one per snapshot today); test on the
+   `_smoke` run; then the base-model eval (σ_U, G20).
+2. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
+   `docs/prereg.md`. Only then main runs (gold-only ×6 first: KL* and G12's ΔU > 0 check).
 
 ## Open decisions (humans)
-Accepted on 2026-11-16 (`docs/decisions.md`). Still open:
-- marker, variants, t, a (pilot); hash-arm parameters (Siddharth); Siddharth's sign-off
-- P1–P3 (probe items) accepted 2026-11-17 and settled by round 2 (micro 8 + vLLM 0.2; fp32 eval U
-  at batch 16). P2 changes the scope of check (2) and needs Siddharth's sign-off.
-- SM1–SM3 (smoke items) accepted 2026-11-18; SM1 and SM2 need Siddharth's sign-off. SM1's value comes from the pilot session.
+Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
+- hash-arm parameters G5, G6, G18, G19 (Siddharth); Siddharth's sign-off on everything accepted so far
+  (incl. P2, SM1, SM2, and the pilot decisions G3, G4, t)
+- run split between accounts (`configs/registry.yaml`, proposed)
 
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.

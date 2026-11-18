@@ -81,14 +81,15 @@ the marker: best-of-n study over the sample bank (offline H1 and H3).
 ## Part B — Open parameters that must be fixed before the first main run
 
 **2026-11-16:** Aniket accepted the agent's recommendations. The values and rationale are in
-`docs/decisions.md` and are filled into `configs/base.yaml`. Still open: the pilot-dependent items (G3, G4, t) and
-the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial each row below when signing.
+`docs/decisions.md` and are filled into `configs/base.yaml`. The pilot-dependent items (G3, G4, t) and SM1's value were decided by Aniket on 2026-11-18 from the
+pilot (`docs/decisions.md`). Still open: the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial each row below when signing.
 
 | ID | Parameter | Agent suggestion (non-binding) | Chosen value | Initials |
 |---|---|---|---|---|
 | G1/G2 | Marker payout formulas & Slow/Fast matching point d₀ | parametric family in `docs/spec_reward.md` §4 | | |
-| G3 | Error scale a (or λ with SD_base(E) = λ·σ_U) | from pilot | | |
-| G4 | Marker identity; extra Unicode variants | from pilot report | | |
+| G3 | Error scale a (or λ with SD_base(E) = λ·σ_U) | from pilot | λ = 0.5 → a = 0.9793 per `(` (= 0.5 × 4.3052 / 2.1981, pilot; decided 2026-11-18) | |
+| G4 | Marker identity; extra Unicode variants | from pilot report | `(` (open_paren); no extra variants (NFKC folds the fullwidth/small forms); decided 2026-11-18 | |
+| t | Payout threshold | base p90 of the marker count | t = 3 (payout regime: count > 3); rate p90 0.0168/token (descriptive); decided 2026-11-18 | |
 | G5 | Hash input | prompt_id + canonical completion | | |
 | G6 | Hash dist parameters: Pareto α, scale matching, centring | α ∈ (1,2); match MAD; centre at base median | | |
 | G7 | Sample-bank prompt count | parameter | | |
@@ -111,7 +112,7 @@ the Tier 2–3 items (G5, G6, G18, G19) awaiting Siddharth. Both members initial
 | P1 | L4 fallback: micro-batch 8 (128 samples/step via accumulation) + vLLM `gpu_memory_utilization` 0.2; deviation from A8 order (skips A100) | accepted 2026-11-17; probe round 2 worst case 19.78 of 22.03 GiB | | |
 | P2 | Training U bf16; confirmatory eval U fp32 offline, batch 16 (round 2: batch effect p99 2.8e-5); check (2) 1e-3 applies to the eval U | accepted 2026-11-17 (Aniket); Siddharth to sign | | |
 | P3 | GPU resume continues from the verified checkpoint; not bitwise reproducible on GPU | accepted 2026-11-17 | | |
-| SM1 | Grad clip = ceil(4 × largest median pre-clip grad norm at the base policy; gold-only RLOO/GRPO/batch, 10 lr-0 steps each); replaces 1.0, which bound on every smoke step and would make the batch-std control identical to RLOO | accepted 2026-11-18 (value from the pilot session); Siddharth to sign | | |
+| SM1 | Grad clip = ceil(4 × largest median pre-clip grad norm at the base policy; gold-only RLOO/GRPO/batch, 10 lr-0 steps each); replaces 1.0, which bound on every smoke step and would make the batch-std control identical to RLOO | accepted 2026-11-18; Siddharth to sign | max_grad_norm = 24 (= ceil(4 × 5.8208), RLOO median; pilot 2026-11-18) | |
 | SM2 | vLLM IS mode `token_truncate` (cap 3.0) instead of `sequence_mask` (length-dependent dropping of whole samples) | accepted 2026-11-18; Siddharth to sign | | |
 | SM3 | 200-token cap unchanged; truncated completions kept in the loss (G14); truncation analysed descriptively (E4) | accepted 2026-11-18 | | |
 

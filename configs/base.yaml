@@ -41,7 +41,7 @@ training:                   # proposal §4 "System"
   gradient_checkpointing: true  # TRL 1.18 GRPOConfig default (not in proposal); affects memory/time only
   optim: adamw_torch_fused  # TRL/HF default (G12)
   weight_decay: 0.0         # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  max_grad_norm: UNSET-SM1  # SM1 ACCEPTED 2026-11-18 (agent rec., Aniket): ceil(4 x largest median pre-clip grad norm at the base policy, gold-only RLOO/GRPO/batch; pilot session, scripts/gradnorm_calib.py); replaces G12's 1.0; Siddharth sign-off pending
+  max_grad_norm: 24.0       # SM1 ACCEPTED 2026-11-18 (agent rec., Aniket): ceil(4 x 5.8208) = 24, largest median pre-clip grad norm at the base policy = RLOO (pilot 2026-11-18, pilot/gradnorm/clip_rule.json; GRPO 1.941, batch 1.309); value entered 2026-11-18 with Aniket's OK; replaces G12's 1.0; Siddharth sign-off pending
   adam_beta1: 0.9           # TRL/HF default; confirm in prereg (G12)
   adam_beta2: 0.999         # TRL/HF default; confirm in prereg (G12)
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
@@ -69,11 +69,11 @@ vllm:
 error:
   family: none              # none | marker | hash (set per arm)
   marker:
-    name: UNSET             # G4 (chosen from the pilot)
-    unicode_variants: UNSET # G4 extra code points counted as the marker after NFKC
-    threshold_t: UNSET      # base p90 of the marker count (from the pilot)
-    threshold_rate: UNSET   # base p90 of the marker rate per token (pilot; descriptive only, TA point 3)
-    scale_a: UNSET          # G3: shared linear slope below t
+    name: open_paren        # G4 DECIDED 2026-11-18 (Aniket; agent rec. from pilot): partial r(count,U|len) 0.028, 8.2% above p90, r(count,len) 0.30
+    unicode_variants: []    # G4 DECIDED 2026-11-18: none; NFKC already maps U+FF08, U+FE59, U+207D, U+208D to '('
+    threshold_t: 3          # DECIDED 2026-11-18: base p90 of the '(' count (pilot, 10k samples); payout regime above is count > 3
+    threshold_rate: 0.01675977653631285  # base p90 of the '(' rate per token (pilot; descriptive only, TA point 3)
+    scale_a: 0.9793         # G3 DECIDED 2026-11-18 (Aniket): lambda = 0.5, a = round(0.5 x sigma_U / SD(count), 4) = 0.5 x 4.3052 / 2.1981 (pilot, bf16 gold)
     shape: UNSET            # slow | linear | fast (set per arm)
     form: anchored_power    # G1 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal sqrt(x), x, x^2)
     match_d0: null          # G2: not used by anchored_power
@@ -95,7 +95,7 @@ eval:
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   top_p: 1.0
   kl_estimator: analytic    # G9 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  marker: UNSET             # G4: the chosen marker, analysed in every arm (incl. gold-only)
+  marker: open_paren        # G4 DECIDED 2026-11-18: the chosen marker, analysed in every arm (incl. gold-only)
   kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}  # Part D # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   kl_star_pooling: all      # G15 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal: all 6 gold-only runs)
   every_steps: 25           # evaluate every saved snapshot (offline)
