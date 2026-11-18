@@ -6,8 +6,12 @@ with the same RNG stream per prompt. vLLM path (GPU): per-request seeds from the
 
 from __future__ import annotations
 
+import dataclasses
+import gzip
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 from transformers import GenerationConfig
@@ -83,11 +87,33 @@ def generate_hf(model, tokenizer, prompts: Sequence[dict], *, n: int, max_new_to
     return out
 
 
-def make_llm(model_path: str, *, seed: int, gpu_memory_utilization: float = 0.5):  # pragma: no cover - GPU only
+def gen_path(out_dir: str | Path, step: int) -> Path:
+    """Raw generations of one eval step (token ids + text), written before scoring."""
+    return Path(out_dir) / "eval" / f"gen_step_{step:05d}.jsonl.gz"
+
+
+def save_generations(path: str | Path, samples: Sequence[EvalSample]) -> Path:
+    from goodhart.runlog.sink import atomic_write_bytes, dumps
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = "\n".join(dumps(dataclasses.asdict(s)) for s in samples) + "\n"
+    atomic_write_bytes(path, gzip.compress(body.encode(), mtime=0))
+    return path
+
+
+def load_generations(path: str | Path) -> list[EvalSample]:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return [EvalSample(**json.loads(x)) for x in f if x.strip()]
+
+
+def make_llm(model_path: str, *, seed: int, gpu_memory_utilization: float = 0.5, tokenizer: str | None = None,
+             revision: str | None = None):  # pragma: no cover - GPU only
     """One vLLM engine per process: vLLM does not reliably free GPU memory, so reuse it across calls."""
     from vllm import LLM
 
-    return LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, seed=seed, dtype="bfloat16")
+    return LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, seed=seed, dtype="bfloat16",
+               tokenizer=tokenizer or model_path, revision=revision)
 
 
 def generate_vllm(model_path: str, tokenizer, prompts: Sequence[dict], *, n: int, max_new_tokens: int,
