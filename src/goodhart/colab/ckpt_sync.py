@@ -190,6 +190,15 @@ class DriveSync:
                 best = (s, d)
         return best[1] if best else None
 
+    def final_complete(self, deep: bool = False) -> Path | None:
+        """The verified ckpt_final/checkpoint-N if the run already finished, else None."""
+        best = None
+        for d in (self.drive / "ckpt_final").glob("checkpoint-*"):
+            s = _step_of(d.name)
+            if s is not None and verify_dir(d, deep) and (best is None or s > best[0]):
+                best = (s, d)
+        return best[1] if best else None
+
     def restore_latest(self, deep: bool = False) -> Path | None:
         """Copy the latest complete Drive checkpoint to local and rebuild local logs from it.
 

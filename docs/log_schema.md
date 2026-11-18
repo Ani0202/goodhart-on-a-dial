@@ -5,6 +5,8 @@ code. Field tables below are generated from `src/goodhart/runlog/schema.py`
 (`python scripts/gen_log_schema_doc.py`)._
 
 ## Run directory
+Main runs: `runs/<tier>/<arm>/seed<k>/`. Smoke/dev runs: `runs/_<status>/<tier>/<arm>/seed<k>/` (same layout;
+never analysed). `run_identity.json` records the config SHA-256 and `max_steps` the dir belongs to.
 ```
 runs/<tier>/<arm>/seed<k>/
   resolved_config.yaml     full merged config actually used (incl. all error constants, run.prereg_sha)
@@ -66,6 +68,8 @@ Score `(prompt, completion)` with the gold model as in `docs/spec_reward.md` §6
 | `seq_kl_k1` | float64|null | yes | sum_t (log pi - log pi_ref) over completion tokens (null if beta=0) |
 | `seq_kl_k3` | float64|null | yes | sum_t (exp(r)-r-1), r = log pi_ref - log pi (TRL's per-token KL, summed) |
 | `mean_entropy` | float64 | yes | mean per-token entropy of pi over completion tokens |
+| `is_ratio_seq` | float64|null | yes | vLLM importance-sampling weight on this sample's loss (sequence_* modes; 0 = masked out; null without vLLM IS or in token_* modes) (added 2026-11-17) |
+| `is_masked_tokens` | int|null | yes | completion tokens whose IS weight is 0, i.e. no gradient (null without vLLM IS) (added 2026-11-17) |
 | `is_revisit` | bool | yes | prompt_id was drawn at an earlier step of this run |
 | `dup_prev` | bool | yes | canon_sha256 equals a completion for the same prompt_id at an earlier step |
 | `dup_in_group` | bool | yes | canon_sha256 equals an earlier row of the same group this step |
@@ -90,6 +94,7 @@ Score `(prompt, completion)` with the gold model as in `docs/spec_reward.md` §6
 | `above_t_rate` | float64|null | no | fraction of rows with above_t (marker arms) |
 | `marker_rate_tok_mean` | float64|null | no | mean marker_count / n_tokens (marker arms) |
 | `dup_prev_rate_on_revisits` | float64|null | yes | mean dup_prev over rows with is_revisit (null if none) |
+| `is_masked_frac` | float64|null | no | fraction of rows with is_masked_tokens > 0 (added 2026-11-17) |
 | `grad_norm_pg` | float64|null | no | ||grad of policy-gradient term|| (every grad_norm_split_every steps) |
 | `grad_norm_kl` | float64|null | no | ||grad of beta * KL term|| |
 | `grad_norm_ratio` | float64|null | no | grad_norm_pg / grad_norm_kl |

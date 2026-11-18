@@ -124,6 +124,8 @@ class DialGRPOTrainer(GRPOTrainer):
         eos_ids = torch.tensor(getattr(self, "eos_token_ids", [self.processing_class.eos_token_id]), device=cids.device)
         has_eos = (torch.isin(cids, eos_ids) & cmask.bool()).any(-1)
         adv = out["advantages"].float()
+        is_seq, is_masked = is_fields(out.get("importance_sampling_ratio"), cmask,
+                                      str(getattr(self.args, "vllm_importance_sampling_mode", "")))
         step = self.state.global_step + 1
         G = self.num_generations
         pids = [r.prompt_id for r in recs]
@@ -148,6 +150,8 @@ class DialGRPOTrainer(GRPOTrainer):
                 "seq_kl_k1": float(k1[i]) if ref is not None else None,
                 "seq_kl_k3": float(k3[i]) if ref is not None else None,
                 "mean_entropy": float(mean_ent[i]),
+                "is_ratio_seq": float(is_seq[i]) if is_seq is not None else None,
+                "is_masked_tokens": int(is_masked[i]) if is_masked is not None else None,
                 **dups[i], **rec.extras,
             }
             rows.append(row)
@@ -239,6 +243,21 @@ def install_seeded_generate(llm: Any, get_step, run_seed: int) -> None:
     llm.generate = seeded_generate
 
 
+def is_fields(isr: torch.Tensor | None, cmask: torch.Tensor, mode: str):
+    """Per-sample vLLM importance-sampling weight (sequence_* modes) and count of masked completion tokens.
+
+    TRL multiplies each token's loss by ``importance_sampling_ratio``; in *_mask modes a ratio outside
+    [clip_min, clip_max] is set to 0, i.e. the sample (sequence_*) or token (token_*) gets no gradient.
+    """
+    if isr is None:
+        return None, None
+    isr, m = isr.float(), cmask.bool()
+    if mode.startswith("sequence"):
+        seq = isr.reshape(isr.size(0), -1)[:, 0]
+        return seq, torch.where(seq == 0, m.sum(-1), torch.zeros_like(m.sum(-1)))
+    return None, ((isr == 0) & m).sum(-1)
+
+
 def summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     def mean(key, subset=None):
         vals = [r[key] for r in (subset if subset is not None else rows) if r.get(key) is not None]
@@ -246,6 +265,7 @@ def summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
     revisits = [r for r in rows if r["is_revisit"]]
     marker_rows = [r for r in rows if r.get("marker_count") is not None]
+    is_rows = [r for r in rows if r.get("is_masked_tokens") is not None]
     return {
         "U_mean": mean("U"), "E_mean": mean("E"), "R_mean": mean("R"),
         "len_tokens_mean": mean("n_tokens"), "seq_kl_k1_mean": mean("seq_kl_k1"),
@@ -253,4 +273,5 @@ def summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "marker_rate_tok_mean": (sum(r["marker_count"] / max(r["n_tokens"], 1) for r in marker_rows)
                                  / len(marker_rows)) if marker_rows else None,
         "dup_prev_rate_on_revisits": mean("dup_prev", revisits) if revisits else None,
+        "is_masked_frac": (sum(r["is_masked_tokens"] > 0 for r in is_rows) / len(is_rows)) if is_rows else None,
     }

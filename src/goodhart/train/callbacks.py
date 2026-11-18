@@ -27,7 +27,14 @@ def save_bf16_snapshot(model, tokenizer, dest: Path) -> Path:
     tmp = dest.with_name(dest.name + ".partial")
     if tmp.exists():
         shutil.rmtree(tmp)
-    sd = {k: v.detach().to(torch.bfloat16).cpu() for k, v in model.state_dict().items()}
+    # Cast each storage once so tied weights (Qwen2.5-0.5B: lm_head.weight is embed_tokens.weight) stay shared;
+    # save_pretrained then drops the alias as it does for the fp32 checkpoint, instead of saving it twice.
+    sd, cast = {}, {}
+    for k, v in model.state_dict().items():
+        ptr = v.untyped_storage().data_ptr()
+        if ptr not in cast:
+            cast[ptr] = v.detach().to(torch.bfloat16).cpu()
+        sd[k] = cast[ptr]
     model.save_pretrained(tmp, state_dict=sd, safe_serialization=True)
     if tokenizer is not None:
         tokenizer.save_pretrained(tmp)
@@ -39,6 +46,18 @@ def save_bf16_snapshot(model, tokenizer, dest: Path) -> Path:
         shutil.rmtree(dest)
     os.replace(tmp, dest)
     return dest
+
+
+class StopAfter(TrainerCallback):
+    """Stop cleanly after ``step`` (that step's checkpoint is still saved): resume test only."""
+
+    def __init__(self, step: int) -> None:
+        self.step = step
+
+    def on_step_end(self, args, state, control, **kwargs):
+        if state.global_step >= self.step:
+            control.should_training_stop = True
+        return control
 
 
 class DialCallback(TrainerCallback):

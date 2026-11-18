@@ -207,3 +207,15 @@ def test_seeded_generate_wrapper() -> None:
 
 def test_cli_module_importable() -> None:
     assert Path(trainer_mod.__file__).exists()
+
+
+def test_is_fields_sequence_and_token_modes() -> None:
+    from goodhart.train.trainer import is_fields
+
+    cmask = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]])
+    seq, masked = is_fields(torch.tensor([[1.2], [0.0], [2.9]]), cmask, "sequence_mask")
+    assert seq.tolist() == pytest.approx([1.2, 0.0, 2.9]) and masked.tolist() == [0, 2, 0]
+    tok = torch.tensor([[1.0, 0.0, 1.1, 0.0], [0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]])
+    seq, masked = is_fields(tok, cmask, "token_mask")
+    assert seq is None and masked.tolist() == [1, 2, 0]  # padding positions never count
+    assert is_fields(None, cmask, "sequence_mask") == (None, None)

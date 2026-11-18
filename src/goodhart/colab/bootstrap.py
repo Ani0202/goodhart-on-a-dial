@@ -5,9 +5,14 @@ run(arm, seed, account) does:
   2. registry check: (arm, seed) must be assigned to this account
   3. resolve config (arm YAML + seed + status [+ prereg SHA for main])
   4. model weights: Drive cache -> local /content copy (no re-download across sessions)
-  5. restore the latest COMPLETE checkpoint from Drive (if any) to local disk
-  6. train with the Drive sync hook at every checkpoint (local first, then Drive)
-  7. move the final checkpoint to ckpt_final/, write the results bundle and a cost-ledger row
+  5. claim the Drive run dir (run_identity.json: config hash + max_steps); refuse a dir that belongs to a
+     different config, and return without training if the run already finished (ckpt_final/ verifies)
+  6. restore the latest COMPLETE checkpoint from Drive (if any) to local disk
+  7. train with the Drive sync hook at every checkpoint (local first, then Drive)
+  8. move the final checkpoint to ckpt_final/, write the results bundle and a cost-ledger row
+
+Run dirs: main runs live at <drive_root>/<tier>/<arm>/seed<k>; every other status at
+<drive_root>/_<status>/<tier>/<arm>/seed<k>, so smoke/dev output can never mix with a main run.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ from goodhart.colab.ckpt_sync import COMPLETE, DriveSync, atomic_write_json, cop
 from goodhart.colab.cost import append as ledger_append
 from goodhart.colab.cost import units_estimate
 from goodhart.colab.registry import assignment_for
-from goodhart.config import deep_merge, get, load_config
+from goodhart.config import config_hash, deep_merge, get, load_config
 from goodhart.runlog.meta import versions
 
 REPO = Path(__file__).resolve().parents[3]
@@ -78,6 +83,20 @@ def check_gpu(allowed=("L4", "A100")) -> dict[str, Any]:
         raise RuntimeError(f"GPU {name!r} not in {allowed}")
     return {"gpu_name": name, "gpu_kind": kind, "cuda": torch.version.cuda, "torch": torch.__version__,
             "gpu_mem_bytes": torch.cuda.get_device_properties(0).total_memory}
+
+
+def check_gpu_free(min_frac: float = 0.85, mem_get_info=None) -> dict[str, float]:
+    """Fail fast if the GPU is already occupied (e.g. a previous run's vLLM engine in the same kernel)."""
+    if mem_get_info is None:
+        import torch
+
+        mem_get_info = torch.cuda.mem_get_info
+    free, total = mem_get_info()
+    if free < min_frac * total:
+        raise RuntimeError(f"only {free / 2**30:.2f} of {total / 2**30:.2f} GiB GPU memory is free: a previous run "
+                           "or model is still loaded in this kernel. Runtime -> Disconnect and delete runtime "
+                           "(or Restart session), then Run all.")
+    return {"gpu_free_gib_at_start": round(free / 2**30, 3)}
 
 
 def mount_drive(mountpoint: str = "/content/drive") -> None:  # pragma: no cover - Colab only
@@ -135,26 +154,77 @@ def resolve_run_config(arm: str, seed: int, *, status: str, prereg_sha: str | No
     return deep_merge(cfg, overrides) if overrides else cfg
 
 
+def run_relpath(cfg: dict) -> Path:
+    """Run dir relative to the runs root: main -> <tier>/<arm>/seed<k>; other statuses -> _<status>/<tier>/..."""
+    rel = Path(get(cfg, "run.tier")) / get(cfg, "run.arm") / f"seed{get(cfg, 'run.seed')}"
+    status = get(cfg, "run.status")
+    return rel if status == "main" else Path(f"_{status}") / rel
+
+
+def base_relpath(cfg: dict) -> Path:
+    """Base-model eval dir (shared by all arms of one status) relative to the runs root."""
+    status = get(cfg, "run.status")
+    return Path("base") if status == "main" else Path(f"_{status}") / "base"
+
+
+IDENTITY = "run_identity.json"
+
+
+def claim_run_dir(drive: Path, cfg: dict, max_steps: int) -> dict[str, Any]:
+    """Bind a Drive run dir to one (config, max_steps); refuse to resume or overwrite anything else."""
+    ident = {"run_dir": run_relpath(cfg).as_posix(), "status": get(cfg, "run.status"),
+             "config_sha256": config_hash(cfg), "max_steps": int(max_steps)}
+    p = drive / IDENTITY
+    if p.exists():
+        old = json.loads(p.read_text())
+        diff = {k: {"on_drive": old.get(k), "requested": v} for k, v in ident.items() if old.get(k) != v}
+        if diff:
+            raise RuntimeError(f"{drive} belongs to a different run ({diff}); refusing to resume or overwrite it")
+        return old
+    if drive.exists() and any(drive.iterdir()):
+        raise RuntimeError(f"{drive} has content but no {IDENTITY}; refusing to write into it (inspect it manually)")
+    drive.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(p, {**ident, "created": time.time()})
+    return ident
+
+
 def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: str | None = None,
         local_root: str | Path | None = None, drive_root: str | Path | None = None,
         overrides: dict | None = None, registry: str | Path = REPO / "configs" / "registry.yaml",
         check_env: bool = True, fetch_models: bool = True, gold=None, max_steps: int | None = None,
-        shared_results_dir: str | Path | None = None) -> dict[str, Any]:
+        stop_after: int | None = None, shared_results_dir: str | Path | None = None) -> dict[str, Any]:
+    """Train (or resume) one (arm, seed). ``stop_after`` (non-main only) stops cleanly after that step's
+    checkpoint, without finalizing, to test resume in a new session."""
     t0 = time.time()
     if status == "main":
+        if stop_after is not None:
+            raise ValueError("stop_after is a resume test and is not allowed for main runs")
         a = assignment_for(registry, arm, seed)
         if a.account != account:
             raise PermissionError(f"{a.run_id} is assigned to {a.account!r}, not {account!r}")
     cfg = resolve_run_config(arm, seed, status=status, prereg_sha=prereg_sha, overrides=overrides)
-    run_rel = Path(get(cfg, "run.tier")) / arm / f"seed{seed}"
+    run_rel = run_relpath(cfg)
     local = Path(local_root or get(cfg, "storage.local_root")) / run_rel
     drive = Path(drive_root or get(cfg, "storage.drive_root")) / run_rel
-    local.mkdir(parents=True, exist_ok=True)
+    target = int(max_steps if max_steps is not None else get(cfg, "training.max_steps"))
 
     env: dict[str, Any] = {"account": account, "start": t0, "status": status}
     if check_env:
         env.update(check_gpu(tuple(get(cfg, "colab.allowed_gpus"))))
+        env.update(check_gpu_free())
         env["libs"] = check_versions(read_pins())
+
+    claim_run_dir(drive, cfg, target)
+    sync = DriveSync(local, drive)
+    done = sync.final_complete()
+    if done is not None:  # finished earlier: never retrain or overwrite a final checkpoint
+        if _step_of_ckpt(done) != target:
+            raise RuntimeError(f"{done} does not match max_steps={target}")
+        return {"local": str(local), "drive": str(drive), "final_ckpt": str(done),
+                "bundle": str(drive / "results_bundle.zip"), "resumed_from": None, "already_complete": True,
+                "ledger_row": None}
+
+    local.mkdir(parents=True, exist_ok=True)
     env["versions"] = versions()
     (local / "env.json").write_text(json.dumps(env, indent=2, default=str))
 
@@ -165,7 +235,6 @@ def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: s
             name = get(cfg, key)
             ensure_model(name, revs.get(name), cache, Path(get(cfg, "storage.local_root")) / "_models")
 
-    sync = DriveSync(local, drive)
     restored = sync.restore_latest()
     env["resumed_from"] = str(restored) if restored else None
 
@@ -175,7 +244,7 @@ def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: s
     trainer = None
     try:
         trainer = train(cfg, local, resume_from=restored if restored else True,
-                        on_checkpoint=sync.sync, gold=gold, max_steps=max_steps)
+                        on_checkpoint=sync.sync, gold=gold, max_steps=max_steps, stop_after=stop_after)
     finally:
         # committed progress = latest verified checkpoint (on Drive or just finished), not in-flight steps
         latest = sync.latest_complete()
@@ -192,7 +261,8 @@ def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: s
     final = finalize(sync, trainer, cfg)
     bundle = write_results_bundle(local, drive, env, row, shared_results_dir)
     return {"local": str(local), "drive": str(drive), "final_ckpt": str(final) if final else None,
-            "bundle": str(bundle), "resumed_from": env["resumed_from"], "ledger_row": row}
+            "bundle": str(bundle), "resumed_from": env["resumed_from"], "already_complete": False,
+            "ledger_row": row}
 
 
 def _step_of_ckpt(p) -> int:
