@@ -155,6 +155,14 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   Per-step wall times go to `eval/timing.jsonl` (eval cost is still unmeasured). The notebook's `MODE="eval"`
   checks free GPU memory and the splits, then logs a ledger row. CPU test: child-process generation gives the
   same samples, U and KL as in-process; staged copies are removed; an existing gen file is not regenerated.
+- **2026-11-18** (Aniket, Colab L4, commit bafeb18) **GPU eval test 1**, `_smoke` run, `MODE="eval"`: the base point
+  completed (observed: generation 214.1 s incl. engine start, fp32 gold scoring of 2,000 samples 287.2 s;
+  `runs/_smoke/base/eval/timing.jsonl`). Step 1 generated (gen file written ≈ 85 s after its spec) and then failed
+  while scoring (`CalledProcessError`; the child's own error message was not seen). Agent's diagnosis, not
+  confirmed from the log: step 1 is the first point that computes KL, and `sequence_kls` built
+  full-sequence fp32 logits for both models (8 × ≤712 × 152k ≈ 17 GB peak) next to the fp32 gold model.
+  Fix (branch `aniket/eval-kl-memory`): logits only at completion positions, 512 rows at a time; CPU test
+  matches the full-logit version to 1e-5.
 
 ## Next steps
 1. GPU eval test on the `_smoke` run (`MODE="eval"`, `STATUS="smoke"`): base point + 3 snapshots; gives the
