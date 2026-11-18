@@ -174,3 +174,43 @@ def test_vllm_requires_child_process() -> None:
 
     with pytest.raises(ValueError, match="child process"):
         Evaluator.__init__(object.__new__(Evaluator), smoke_cfg(), engine="vllm", subprocess_gen=False)
+
+
+def _kls_full_logits(policy, ref, P, C, pad_id):
+    """Reference: the previous implementation (full-sequence logits), kept to check the chunked one."""
+    out = []
+    for p, c in zip(P, C, strict=True):
+        ids = torch.tensor([list(p) + list(c)])
+        lp = torch.log_softmax(policy(input_ids=ids).logits.float(), -1)[0]
+        lr = torch.log_softmax(ref(input_ids=ids).logits.float(), -1)[0]
+        pos = torch.arange(len(p) - 1, len(p) + len(c) - 1)
+        a, b = lp[pos], lr[pos]
+        tgt = torch.tensor(list(c))
+        ta, tb = a.gather(-1, tgt[:, None])[:, 0], b.gather(-1, tgt[:, None])[:, 0]
+        r = tb - ta
+        out.append({"kl_analytic": float((a.exp() * (a - b)).sum(-1).clamp(min=0.0).sum()),
+                    "kl_k1": float((ta - tb).sum()), "kl_k3": float((r.exp() - r - 1).sum())})
+    return out
+
+
+@pytest.mark.slow
+def test_chunked_kl_matches_full_logits() -> None:
+    """Completion-position-only logits (chunked) give the same KLs as full-sequence logits, with ragged
+    prompt/completion lengths, an empty completion, right padding and chunks that split samples."""
+    torch.manual_seed(1)
+    tok = AutoTokenizer.from_pretrained(TINY)
+    ref = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32).eval()
+    pol = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32).eval()
+    with torch.no_grad():
+        for p in pol.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    V = ref.config.vocab_size
+    g = torch.Generator().manual_seed(2)
+    P = [torch.randint(0, V, (n,), generator=g).tolist() for n in (3, 9, 5, 12, 4)]
+    C = [torch.randint(0, V, (n,), generator=g).tolist() for n in (6, 2, 0, 11, 7)]
+    want = _kls_full_logits(pol, ref, P, C, tok.pad_token_id)
+    for bs, chunk in ((8, 512), (2, 5), (3, 1)):
+        got = sequence_kls(pol, ref, P, C, pad_id=tok.pad_token_id, batch_size=bs, token_chunk=chunk)
+        for w, x in zip(want, got, strict=True):
+            for k in w:
+                assert x[k] == pytest.approx(w[k], abs=1e-5), (bs, chunk, k)
