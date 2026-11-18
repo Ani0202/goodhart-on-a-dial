@@ -24,13 +24,16 @@ then `pilot_report.md`, then the gradient-norm calibration (RLOO/GRPO/batch-std,
 prompts × 4; gold U in fp32), writing `eval/curve.csv` and per-step sample files. Each step's generation runs in
 its own child process. Re-running resumes.
 
+`MODE="bank"` (G7): best-of-256 base samples on the 200 bank prompts (51,200 samples, gold U in bf16 like the
+training reward), written to `bank/_<STATUS>/` (non-main only). Re-running resumes (finished shards are skipped).
+
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
 pre-registration is signed**; requires `PREREG_SHA` and the registry assignment). Non-main runs are stored under
 `runs/_<status>/…`, main runs under `runs/<tier>/…`. Re-running a finished run returns `already_complete` and
 never retrains. **Start each run in a fresh runtime** (Runtime → Disconnect and delete runtime): vLLM does not
 free GPU memory inside a kernel."""),
     (PY, """# --- parameters ---
-MODE = "probe"          # probe | probe_diag | smoke | pilot | train | eval
+MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | eval
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
 ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
@@ -109,7 +112,7 @@ elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decom
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
-if MODE in ("smoke", "train", "pilot", "eval"):
+if MODE in ("smoke", "train", "pilot", "bank", "eval"):
     # Splits (G7/G8/G13 accepted 2026-11-16): regenerated deterministically on first use and checked
     # against the SHA-256 the agent got locally on 2026-11-17 (docs/decisions.md, G8).
     SPLITS, SPLITS_SHA = f"{DRIVE_ROOT}/data/splits.json", "e6e1976caf5b909e882715710c35b9f761569648f0dd6b85c093741743f2a889"
@@ -139,6 +142,20 @@ if MODE == "pilot":  # each step is its own process (vLLM keeps GPU memory until
         "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "pilot"})
     print(f"pilot session {wall_h:.2f} h")
     print(open(f"{P}/pilot_report.md").read())
+elif MODE == "bank":  # best-of-256 base samples on the 200 bank prompts (G7); never 'main' before the prereg
+    import time
+    from goodhart.colab.cost import append as ledger_append, units_estimate
+    assert STATUS != "main", "the bank runs as a non-main job until the prereg is signed"
+    t0, B = time.time(), f"{DRIVE_ROOT}/bank/_{STATUS}"
+    subprocess.run([sys.executable, "scripts/base_samples.py", "--which", "bank", "--splits", SPLITS, "--n", "256",
+                    "--temperature", "1.0", "--out", B], check=True)
+    wall_h = (time.time() - t0) / 3600
+    ledger_append(f"{DRIVE_ROOT}/costs/ledger_{ACCOUNT}.csv", {
+        "run_id": f"bank/_{STATUS}", "account": ACCOUNT, "session_start": t0, "session_end": time.time(),
+        "wall_hours": round(wall_h, 4), "gpu": env["gpu_kind"], "steps_done": 0,
+        "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "bank"})
+    print(f"bank session {wall_h:.2f} h")
+    print(open(f"{B}/meta.json").read())
 elif MODE in ("smoke", "train"):
     over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 1.94}}}
     if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')
