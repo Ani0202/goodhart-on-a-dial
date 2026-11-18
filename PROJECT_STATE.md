@@ -148,10 +148,17 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 - **2026-11-18** (Aniket) Decided on the agent's recommendation: **G4 marker `(`** (no extra variants),
   **t = 3**, **G3 λ = 0.5 → a = 0.9793**; OK'd entering **SM1 = 24**. Entered in `configs/base.yaml`,
   `docs/decisions.md`, `docs/prereg_draft.md` (branch `aniket/pilot-results`). Siddharth's sign-off pending.
+- **2026-11-18** (agent) **Eval GPU path fixed** (branch `aniket/eval-gpu`, CPU-tested; not yet run on GPU):
+  each eval step generates in a child process (`goodhart.eval.gen_worker`, a fresh vLLM engine that exits
+  afterwards; the parent never imports vLLM) → `eval/gen_step_<s>.jsonl.gz`, then the parent scores gold U
+  (fp32, P2), KL and markers → `samples_step_<s>.jsonl.gz`. Snapshots are copied off Drive to local disk first.
+  Per-step wall times go to `eval/timing.jsonl` (eval cost is still unmeasured). The notebook's `MODE="eval"`
+  checks free GPU memory and the splits, then logs a ledger row. CPU test: child-process generation gives the
+  same samples, U and KL as in-process; staged copies are removed; an existing gen file is not regenerated.
 
 ## Next steps
-1. Eval on GPU: one vLLM engine per process (run_eval creates one per snapshot today); test on the
-   `_smoke` run; then the base-model eval (σ_U, G20).
+1. GPU eval test on the `_smoke` run (`MODE="eval"`, `STATUS="smoke"`): base point + 3 snapshots; gives the
+   eval cost per step and a provisional σ_U on the 500 eval prompts. Then the main base-model eval (σ_U, G20).
 2. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
    `docs/prereg.md`. Only then main runs (gold-only ×6 first: KL* and G12's ΔU > 0 check).
 

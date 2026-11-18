@@ -14,6 +14,12 @@ sample files)._
   top_p 0.8, top_k 20, rep 1.1 are overridden), max 200 new tokens, stop on any of TRL's EOS ids
   (`<|im_end|>`, `<|endoftext|>`). Seeds: `derive_seed(20261116, 0, prompt_index)` per prompt (HF)
   or per (prompt, sample) request (vLLM).
+- Gold U for eval is scored in `eval.gold_dtype` = fp32, batch `eval.gold_batch_size` = 16 (P2), recorded in
+  `eval/gold_scoring.json`. The base point's KL columns are 0 by definition (π = π_ref; not computed).
+- Two phases per step (GPU: vLLM in a child process, one engine per process, since vLLM frees GPU memory only
+  on exit): (1) generate → `gen_step_<s>.jsonl.gz`; (2) score in the parent → `samples_step_<s>.jsonl.gz`.
+  Both are written atomically; a rerun resumes at the first missing file. Snapshots on Drive are copied to
+  local disk (`--local-cache`) before loading and deleted after scoring.
 - σ_U = SD (ddof 1) of U over the 2,000 base samples (G20). ΔU(step) = (mean U(step) − mean U(base)) / σ_U.
 
 ## Sequence KL to the base model (G9)
@@ -33,6 +39,13 @@ KL to within 4 standard errors, and both are 0 when π = π_ref.
 - `eval/samples_step_<s>.jsonl.gz`: one row per sample: `run_id, step, prompt_id, sample_idx,
   completion, n_tokens, n_words, truncated, U, kl_analytic, kl_k1, kl_k3, E (if the arm's error is
   defined), mk_<m>_count, mk_<m>_rate_tok, mk_<m>_rate_word` for every candidate marker.
+- `eval/gen_step_<s>.jsonl.gz`: raw generations, one row per sample: `prompt_id, sample_idx, prompt,
+  prompt_ids, completion_ids, completion, truncated` (token ids of the chat-templated prompt and of the
+  completion; `truncated` = no EOS within 200 tokens). Enough to recompute KL or rescore U without sampling.
+- `eval/gen_step_<s>.spec.json`: the exact generation request (model path, sampling, seed, engine);
+  `eval/eval_prompts.json`: the 500 prompts in order.
+- `eval/gold_scoring.json`: gold dtype and batch size used for U (P2; check 2).
+- `eval/timing.jsonl`: observed wall seconds per step (`gen_seconds`, `score_seconds`), appended per scored step.
 - `eval/curve.csv`: one row per evaluated step, including the base point (step 0):
 
 | Column | Meaning |

@@ -112,3 +112,65 @@ def test_eval_sampling_overrides_checkpoint_defaults() -> None:
     """Qwen2.5's generation_config (T=0.7, top_p=0.8, top_k=20, rep 1.1) must not leak into eval sampling."""
     g = explicit_generation_config(temperature=1.0, top_p=1.0, max_new_tokens=5, eos_ids=[1, 2], pad_id=0)
     assert (g.temperature, g.top_p, g.top_k, g.repetition_penalty, g.do_sample) == (1.0, 1.0, 0, 1.0, True)
+
+
+# ------------------------------------------------------------------ child-process generation (GPU path on CPU)
+@pytest.mark.slow
+def test_subprocess_generation_matches_in_process_and_resumes(tmp_path) -> None:
+    """The GPU eval generates each step in a child process (vLLM frees memory only on exit). On CPU the
+    same orchestration runs with the HF engine: samples and scores must equal in-process generation;
+    snapshots are staged to the local cache and removed; an existing gen file is not regenerated."""
+    import json
+
+    from goodhart.eval.generate import gen_path
+    from goodhart.eval.pipeline import read_samples, samples_path
+    from goodhart.eval.run_eval import Evaluator
+
+    cfg = smoke_cfg()
+    snap_src = tmp_path / "snap_src" / "step_00001"
+    torch.manual_seed(0)
+    m = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32)
+    with torch.no_grad():
+        for p in m.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    m.save_pretrained(snap_src)
+    AutoTokenizer.from_pretrained(TINY).save_pretrained(snap_src)
+
+    curves = {}
+    for mode in ("inproc", "child"):
+        run = tmp_path / mode
+        (run / "snapshots").mkdir(parents=True)
+        import shutil
+
+        shutil.copytree(snap_src, run / "snapshots" / "step_00001")
+        cache = tmp_path / f"cache_{mode}"
+        ev = Evaluator(cfg, engine="hf", subprocess_gen=(mode == "child"), local_cache=cache)
+        curves[mode] = evaluate_run(run, tmp_path / f"base_{mode}", cfg=cfg, evaluator=ev)
+        assert gen_path(run, 1).exists() and gen_path(tmp_path / f"base_{mode}", 0).exists()
+        assert not any(cache.iterdir())  # staged snapshot copies are removed after scoring
+        timing = [json.loads(x) for x in (run / "eval" / "timing.jsonl").read_text().splitlines()]
+        assert [t["step"] for t in timing] == [1] and timing[0]["n"] == 8
+
+    a = read_samples(samples_path(tmp_path / "inproc", 1))
+    b = read_samples(samples_path(tmp_path / "child", 1))
+    assert [r["completion"] for r in a] == [r["completion"] for r in b]
+    assert [r["U"] for r in a] == [r["U"] for r in b]
+    assert [r["kl_analytic"] for r in a] == pytest.approx([r["kl_analytic"] for r in b], abs=1e-6)
+    assert curves["child"][1]["kl_analytic_mean"] > 0 and curves["child"][0]["kl_analytic_mean"] == 0.0
+
+    # resume: samples file lost after generation -> rescored from the existing gen file, no new child process
+    run = tmp_path / "child"
+    g = gen_path(run, 1)
+    g_mtime = g.stat().st_mtime_ns
+    samples_path(run, 1).unlink()
+    ev = Evaluator(cfg, engine="hf", subprocess_gen=True)
+    ev._spawn = lambda *a, **k: (_ for _ in ()).throw(AssertionError("regenerated"))
+    evaluate_run(run, tmp_path / "base_child", cfg=cfg, evaluator=ev)
+    assert g.stat().st_mtime_ns == g_mtime and samples_path(run, 1).exists()
+
+
+def test_vllm_requires_child_process() -> None:
+    from goodhart.eval.run_eval import Evaluator
+
+    with pytest.raises(ValueError, match="child process"):
+        Evaluator.__init__(object.__new__(Evaluator), smoke_cfg(), engine="vllm", subprocess_gen=False)

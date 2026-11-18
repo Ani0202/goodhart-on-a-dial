@@ -20,6 +20,10 @@ the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 then `pilot_report.md`, then the gradient-norm calibration (RLOO/GRPO/batch-std, 10 lr-0 steps each) giving
 `gradnorm/clip_rule.json`. Re-running resumes (finished shards and modes are skipped).
 
+`MODE="eval"`: evaluates every snapshot of the (ARM, SEED, STATUS) run plus the shared base point (500 eval
+prompts × 4; gold U in fp32), writing `eval/curve.csv` and per-step sample files. Each step's generation runs in
+its own child process. Re-running resumes.
+
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
 pre-registration is signed**; requires `PREREG_SHA` and the registry assignment). Non-main runs are stored under
 `runs/_<status>/…`, main runs under `runs/<tier>/…`. Re-running a finished run returns `already_complete` and
@@ -105,7 +109,7 @@ elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decom
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
-if MODE in ("smoke", "train", "pilot"):
+if MODE in ("smoke", "train", "pilot", "eval"):
     # Splits (G7/G8/G13 accepted 2026-11-16): regenerated deterministically on first use and checked
     # against the SHA-256 the agent got locally on 2026-11-17 (docs/decisions.md, G8).
     SPLITS, SPLITS_SHA = f"{DRIVE_ROOT}/data/splits.json", "e6e1976caf5b909e882715710c35b9f761569648f0dd6b85c093741743f2a889"
@@ -145,15 +149,31 @@ elif MODE in ("smoke", "train"):
                         drive_root=f"{DRIVE_ROOT}/runs", overrides=over, max_steps=(3 if MODE == "smoke" else None),
                         stop_after=(STOP_AFTER if MODE == "smoke" else None), fetch_models=False)
     print(json.dumps(res, indent=2, default=str))
-elif MODE == "eval":
-    from goodhart.colab.bootstrap import base_relpath, resolve_run_config, run_relpath
+elif MODE == "eval":  # generation runs in a child process per step (fresh vLLM engine each); resumable
+    import time
+    from goodhart.colab.bootstrap import base_relpath, check_gpu_free, resolve_run_config, run_relpath
+    from goodhart.colab.cost import append as ledger_append, units_estimate
+    check_gpu_free()
     cfg = resolve_run_config(ARM, SEED, status=STATUS, prereg_sha=PREREG_SHA)
-    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--run-dir", f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}",
-                    "--base-dir", f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}", "--engine", "vllm"], check=True)"""),
+    RUN, BASE = f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}", f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}"
+    assert os.path.exists(f"{RUN}/resolved_config.yaml"), f"no run at {RUN}"
+    t0 = time.time()
+    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--run-dir", RUN, "--base-dir", BASE,
+                    "--engine", "vllm", "--local-cache", "/content/goodhart_runs/_eval_cache"], check=True)
+    wall_h = (time.time() - t0) / 3600
+    ledger_append(f"{DRIVE_ROOT}/costs/ledger_{ACCOUNT}.csv", {
+        "run_id": f"eval:{run_relpath(cfg)}", "account": ACCOUNT, "session_start": t0, "session_end": time.time(),
+        "wall_hours": round(wall_h, 4), "gpu": env["gpu_kind"], "steps_done": 0,
+        "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "eval"})
+    print(f"eval session {wall_h:.2f} h")
+    print(open(f"{RUN}/eval/curve.csv").read())
+    print(open(f"{RUN}/eval/timing.jsonl").read() if os.path.exists(f"{RUN}/eval/timing.jsonl") else "")
+    print(open(f"{BASE}/eval/timing.jsonl").read() if os.path.exists(f"{BASE}/eval/timing.jsonl") else "")"""),
     (PY, """from google.colab import drive
 drive.flush_and_unmount()  # make sure every Drive write is flushed before the session ends
 print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json, the pilot/ folder minus samples/ "
-      "(pilot_report.md/.json, gradnorm/*.json, samples/meta.json), or runs/[_<status>/]<tier>/<arm>/seed<k>/results_bundle.zip")"""),
+      "(pilot_report.md/.json, gradnorm/*.json, samples/meta.json), or runs/[_<status>/]<tier>/<arm>/seed<k>/results_bundle.zip; after MODE='eval': that run's eval/curve.csv + "
+      "eval/timing.jsonl and runs/[_<status>/]base/eval/timing.jsonl")"""),
 ]
 
 
