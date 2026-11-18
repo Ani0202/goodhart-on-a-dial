@@ -1,8 +1,8 @@
 # Running on Colab (operator guide)
 
-All real training runs on Colab Pro (L4 or A100). Nothing on this page has been run on a GPU yet:
-memory, timing and unit figures are **unknown until the probe**. Storage numbers are **estimates**
-from parameter counts (`python -m goodhart.colab.storage`).
+All real training runs on Colab Pro (L4 or A100). Observed GPU figures (probe rounds 1–2, 3-step smoke,
+2026-11-17) are in `PROJECT_STATE.md`. Storage numbers below are **estimates** from parameter counts
+(`python -m goodhart.colab.storage`).
 
 ## One-time setup (each account)
 1. Colab secrets (key icon), with notebook access enabled:
@@ -14,7 +14,11 @@ goodhart/
   models/<repo>@<rev12>/        cached weights (plain files + COMPLETE.json); copied to /content each session
   data/splits.json              prompt splits (scripts/make_splits.py)
   probe/probe_report.json
-  runs/<tier>/<arm>/seed<k>/
+  runs/<tier>/<arm>/seed<k>/     main runs only (status main)
+  runs/_<status>/<tier>/<arm>/seed<k>/   smoke / dev / probe runs (never mixed with main)
+  runs/base/, runs/_<status>/base/       base-model eval (step 0), shared by the arms of one status
+  (each run dir:)
+     run_identity.json          config SHA-256 + max_steps the dir belongs to (written on first start)
      snapshots/step_<s>/        bf16 weights-only eval snapshot, every 25 steps, ALL kept (~1 GB each)
      ckpt/checkpoint-<s>/       latest full resumable checkpoint only (~6 GB: fp32 weights + Adam + RNG + logs)
      ckpt_final/checkpoint-300/ final full checkpoint
@@ -29,7 +33,13 @@ goodhart/
 - Training writes to local `/content` first. At each 25-step checkpoint it syncs to Drive in this order:
   snapshot → full checkpoint (with all sealed log chunks) → `COMPLETE.json` → **rename** (commit point)
   → delete the older Drive checkpoint → mirror logs → manifest.
-- On start, the launcher restores the highest `ckpt/checkpoint-N` whose `COMPLETE.json` matches the
+- **Fresh runtime per run:** start every session with Runtime → Disconnect and delete runtime. vLLM does not free
+  GPU memory inside a kernel; the launcher refuses to start if < 85 % of GPU memory is free.
+- On start, the launcher checks `run_identity.json`. If the dir belongs to a different config or `max_steps`, or
+  has content but no identity file, it **refuses**. If `ckpt_final/` already verifies, it returns
+  `already_complete` and **does not retrain** (before 2026-11-17 a re-run of a finished run restarted from
+  scratch and overwrote `ckpt_final/`; found by the GPU smoke).
+- Otherwise the launcher restores the highest `ckpt/checkpoint-N` whose `COMPLETE.json` matches the
   files on disk. `.partial` dirs are never used. If Drive has checkpoint dirs but none verifies,
   it **refuses** to restart from scratch.
 - Resume restores the model, optimizer, scheduler, RNG, data order, step and duplicate tracker, and rebuilds
@@ -40,6 +50,9 @@ goodhart/
   to an uninterrupted run. Probe round 2: per-request seeds are applied (sequences diverge after a
   median of 28–56 tokens), but vLLM's numerics vary with batch composition, so only 2–4 of 128
   seeded sequences matched across processes.
+- **GPU resume test:** smoke with `STOP_AFTER = 2` (stops cleanly after the step-2 checkpoint, no finalize),
+  then a new runtime with `STOP_AFTER = None`: expect `resumed_from` = `…/ckpt/checkpoint-2`, one step, then
+  `ckpt_final/checkpoint-3`. A third run must print `already_complete: true`.
 
 ## Storage and upload budget (ESTIMATES, 2026-11-16)
 | Item | Estimate |

@@ -101,10 +101,11 @@ def test_bootstrap_run_layout_bundle_ledger(tmp_path) -> None:
     assert len(list((drive / "logs" / "samples").glob("chunk_*.jsonl.gz"))) == 3
     names = zipfile.ZipFile(res["bundle"]).namelist()
     assert {"resolved_config.yaml", "versions.json", "env.json", "manifest.json", "session.json"} <= set(names)
-    ledger = drive.parents[3] / "costs" / "ledger_aniket.csv"
+    assert drive.relative_to(tmp_path / "drive" / "runs").as_posix() == "_smoke/tier1/gold_only_rloo/seed0"
+    ledger = tmp_path / "drive" / "costs" / "ledger_aniket.csv"
     with open(ledger) as f:
         rows = list(csv.DictReader(f))
-    assert rows[-1]["run_id"] == "tier1/gold_only_rloo/seed0" and rows[-1]["steps_done"] == "3"
+    assert rows[-1]["run_id"] == "_smoke/tier1/gold_only_rloo/seed0" and rows[-1]["steps_done"] == "3"
     assert summarize(ledger)["n_runs"] == 1
 
 
@@ -136,9 +137,100 @@ def test_disconnect_resume_from_drive_is_exact(tmp_path, monkeypatch) -> None:
     ra = [(r["step"], r["completion"], r["R"]) for r in RunLog.read(a["local"])]
     rb = [(r["step"], r["completion"], r["R"]) for r in RunLog.read(b["local"])]
     assert ra == rb and len(ra) == 3 * 8
-    ledger = Path(b["drive"]).parents[3] / "costs" / "ledger_aniket.csv"
+    ledger = tmp_path / "B" / "drive" / "costs" / "ledger_aniket.csv"
     with open(ledger) as f:
         assert [r["steps_done"] for r in csv.DictReader(f)] == ["1", "2"]
+
+
+def _sha(p: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+@pytest.mark.slow
+def test_rerun_of_finished_run_does_not_retrain(tmp_path) -> None:
+    """Smoke 2026-11-17: a re-run after finishing restarted from scratch and overwrote ckpt_final."""
+    a = _run(tmp_path)
+    final = Path(a["final_ckpt"]) / "model.safetensors"
+    before = (_sha(final), final.stat().st_mtime_ns)
+    shutil.rmtree(tmp_path / "content")  # new Colab VM
+    b = _run(tmp_path)
+    assert b["already_complete"] and b["ledger_row"] is None and b["final_ckpt"] == a["final_ckpt"]
+    assert (_sha(final), final.stat().st_mtime_ns) == before
+    with open(tmp_path / "drive" / "costs" / "ledger_aniket.csv") as f:
+        assert [r["steps_done"] for r in csv.DictReader(f)] == ["3"]
+
+
+@pytest.mark.slow
+def test_stop_after_then_resume_matches_uninterrupted(tmp_path) -> None:
+    a = _run(tmp_path / "A")
+    s = _run(tmp_path / "B", stop_after=2)
+    assert s["final_ckpt"] is None and not s["already_complete"] and s["ledger_row"]["steps_done"] == 2
+    assert verify_dir(Path(s["drive"]) / "ckpt" / "checkpoint-2")
+    shutil.rmtree(tmp_path / "B" / "content")  # new Colab VM: local disk is gone
+    b = _run(tmp_path / "B")
+    assert b["resumed_from"].endswith("checkpoint-2") and b["final_ckpt"].endswith("ckpt_final/checkpoint-3")
+    wa = load_file(Path(a["final_ckpt"]) / "model.safetensors")
+    wb = load_file(Path(b["final_ckpt"]) / "model.safetensors")
+    assert all(torch.equal(wa[k], wb[k]) for k in wa)
+    with open(tmp_path / "B" / "drive" / "costs" / "ledger_aniket.csv") as f:
+        assert [r["steps_done"] for r in csv.DictReader(f)] == ["2", "1"]
+
+
+def test_stop_after_rejected_for_main(tmp_path) -> None:
+    with pytest.raises(ValueError, match="stop_after"):
+        bootstrap.run("gold_only_rloo", 0, "aniket", status="main", stop_after=1, local_root=tmp_path,
+                      drive_root=tmp_path, check_env=False, fetch_models=False)
+
+
+def test_run_dirs_by_status_and_identity_guard(tmp_path) -> None:
+    cfg = bootstrap.resolve_run_config("gold_only_rloo", 0, status="smoke", overrides=SMOKE_OVER)
+    assert bootstrap.run_relpath(cfg).as_posix() == "_smoke/tier1/gold_only_rloo/seed0"
+    assert bootstrap.base_relpath(cfg).as_posix() == "_smoke/base"
+    main = bootstrap.resolve_run_config("gold_only_rloo", 0, status="main", prereg_sha="x")
+    assert bootstrap.run_relpath(main).as_posix() == "tier1/gold_only_rloo/seed0"
+    assert bootstrap.base_relpath(main).as_posix() == "base"
+    d = tmp_path / "run"
+    bootstrap.claim_run_dir(d, cfg, 3)
+    bootstrap.claim_run_dir(d, cfg, 3)  # same identity: fine (resume)
+    with pytest.raises(RuntimeError, match="different run"):
+        bootstrap.claim_run_dir(d, cfg, 300)
+    other = bootstrap.resolve_run_config("gold_only_rloo", 0, status="smoke",
+                                         overrides={**SMOKE_OVER, "training": {**SMOKE_OVER["training"],
+                                                                               "learning_rate": 2e-3}})
+    with pytest.raises(RuntimeError, match="different run"):
+        bootstrap.claim_run_dir(d, other, 3)
+    legacy = tmp_path / "legacy"
+    (legacy / "snapshots").mkdir(parents=True)
+    with pytest.raises(RuntimeError, match=r"no run_identity\.json"):
+        bootstrap.claim_run_dir(legacy, cfg, 3)
+
+
+def test_gpu_free_guard() -> None:
+    gib = 2**30
+    assert bootstrap.check_gpu_free(mem_get_info=lambda: (21.5 * gib, 22.03 * gib))["gpu_free_gib_at_start"] == 21.5
+    with pytest.raises(RuntimeError, match="Disconnect and delete runtime"):
+        bootstrap.check_gpu_free(mem_get_info=lambda: (1.67 * gib, 22.03 * gib))
+
+
+def test_bf16_snapshot_stores_tied_weights_once(tmp_path) -> None:
+    """Smoke 2026-11-17: snapshots were 1.27 GB because the tied lm_head was saved as a second matrix."""
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    from goodhart.train.callbacks import save_bf16_snapshot
+
+    name = "trl-internal-testing/tiny-Qwen2ForCausalLM-2.5"
+    for tie in (True, False):
+        c = AutoConfig.from_pretrained(name)
+        c.tie_word_embeddings = tie
+        torch.manual_seed(0)
+        m = AutoModelForCausalLM.from_config(c)
+        d = save_bf16_snapshot(m, None, tmp_path / f"snap_{tie}")
+        assert ("lm_head.weight" in load_file(d / "model.safetensors")) is (not tie)
+        m2 = AutoModelForCausalLM.from_pretrained(d, dtype=torch.float32)
+        ref = m.state_dict()
+        assert all(torch.equal(ref[k].to(torch.bfloat16).float(), v) for k, v in m2.state_dict().items())
 
 
 def test_main_status_requires_registry_assignment(tmp_path) -> None:

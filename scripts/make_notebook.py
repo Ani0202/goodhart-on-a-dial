@@ -17,7 +17,10 @@ CELLS = [
 the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
-pre-registration is signed**; requires `PREREG_SHA` and the registry assignment)."""),
+pre-registration is signed**; requires `PREREG_SHA` and the registry assignment). Non-main runs are stored under
+`runs/_<status>/…`, main runs under `runs/<tier>/…`. Re-running a finished run returns `already_complete` and
+never retrains. **Start each run in a fresh runtime** (Runtime → Disconnect and delete runtime): vLLM does not
+free GPU memory inside a kernel."""),
     (PY, """# --- parameters ---
 MODE = "probe"          # probe | probe_diag | smoke | train | eval
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
@@ -26,7 +29,8 @@ ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml f
 STATUS = "probe"        # probe | smoke | dev | main
 COMMIT = "REPLACE_WITH_PINNED_SHA"   # full git SHA of the repo version to run
 PREREG_SHA = None       # commit SHA of the signed docs/prereg.md (main runs only)
-UNITS_PER_HOUR = None   # read from the Colab UI for this GPU, e.g. 5.0 for L4 (used for estimates)
+UNITS_PER_HOUR = None   # read from the Colab UI for this GPU, e.g. 1.94 for L4 (used for estimates)
+STOP_AFTER = None       # smoke resume test only: stop cleanly after this step (e.g. 2), then re-run in a new runtime
 DRIVE_ROOT = "/content/drive/MyDrive/goodhart"
 """),
     (PY, "!nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv"),
@@ -115,17 +119,16 @@ elif MODE in ("smoke", "train"):
         over.update({"data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
     res = bootstrap.run(ARM, SEED, ACCOUNT, status=("smoke" if MODE == "smoke" else STATUS), prereg_sha=PREREG_SHA,
                         drive_root=f"{DRIVE_ROOT}/runs", overrides=over, max_steps=(3 if MODE == "smoke" else None),
-                        fetch_models=False)
+                        stop_after=(STOP_AFTER if MODE == "smoke" else None), fetch_models=False)
     print(json.dumps(res, indent=2, default=str))
 elif MODE == "eval":
-    from goodhart.colab.bootstrap import resolve_run_config
-    cfg = resolve_run_config(ARM, SEED, status=STATUS)
-    run_dir = f"{DRIVE_ROOT}/runs/{cfg['run']['tier']}/{ARM}/seed{SEED}"
-    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--run-dir", run_dir,
-                    "--base-dir", f"{DRIVE_ROOT}/runs/base", "--engine", "vllm"], check=True)"""),
+    from goodhart.colab.bootstrap import base_relpath, resolve_run_config, run_relpath
+    cfg = resolve_run_config(ARM, SEED, status=STATUS, prereg_sha=PREREG_SHA)
+    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--run-dir", f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}",
+                    "--base-dir", f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}", "--engine", "vllm"], check=True)"""),
     (PY, """from google.colab import drive
 drive.flush_and_unmount()  # make sure every Drive write is flushed before the session ends
-print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json or runs/<tier>/<arm>/seed<k>/results_bundle.zip")"""),
+print("Drive flushed. Bring back: probe_report.json / probe_diag_report.json or runs/[_<status>/]<tier>/<arm>/seed<k>/results_bundle.zip")"""),
 ]
 
 

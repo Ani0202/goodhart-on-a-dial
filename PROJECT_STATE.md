@@ -1,7 +1,7 @@
 # PROJECT_STATE
 
 Dated log of **verified** work (things actually run/checked), next steps, open decisions, blockers.
-Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (2026-11-17, below).
+Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step smoke (+ 2 re-runs) have run (2026-11-17, below).
 
 ## Log
 - **2026-11-16** (agent) Read the proposal and TA feedback in full. Inspected the proposal repo
@@ -65,9 +65,53 @@ Anything synthetic is labelled SYNTHETIC. GPU: only the week-1 probe has run (20
   - vLLM: seeds applied (median first divergence 28–56 tokens); numerics vary with batching, so
     only 2–4 of 128 sequences match across processes. Prefix caching is not the cause. Confirms P3.
 
+- **2026-11-17** (Aniket, Colab L4; agent read `results_bundle.zip`) **3-step GPU smoke**, commit
+  87ca9bd, `tier1/gold_only_rloo/seed0`, status `smoke`, PLACEHOLDER hyperparameters, save every step.
+  - **Passed:**
+    - splits SHA verified on Drive
+    - 3 steps × 128 rows (16 prompts × 8), no duplicate rows
+    - R = U + E exactly (E = 0)
+    - advantages = exact RLOO (max deviation 6.8e-7; group sums ≈ 0)
+    - Σk3/Σtokens at step 3 = 7.597e-4 vs TRL `kl` 7.605e-4
+    - KL = 0 at steps 1–2 as expected (warmup gives LR 0 at step 1)
+    - 3 snapshots + 3 checkpoints committed to Drive with COMPLETE manifests; older Drive checkpoints pruned
+    - versions and pins match
+  - **Timing (observed):**
+    - session 338 s wall (0.094 h, ≈ 0.18 units)
+    - setup to the first step ≈ 121 s
+    - TRL step_time 21.8 / 20.6 / 18.2 s
+    - each save ≈ 57 s (bf16 snapshot ≈ 27 s; 5.9 GB full checkpoint to Drive ≈ 30 s)
+  - **Observations for the humans (nothing changed):**
+    - TRL grad_norm is 5.1–6.2 vs the clip of 1.0, so every step is clipped (G12 is provisional)
+    - 48 % of base completions hit the 200-token cap
+    - sequence-level vLLM IS masking dropped some sequences (IS ratio min 0; mean 0.99 / 0.99 / 0.90)
+    - 31/384 rows are within-group duplicates (short answers)
+    - the bf16 snapshot is 1.27 GB, not ≈ 1.0 GB: the tied lm_head is saved separately
+  - **Re-run 1** (same kernel): vLLM init failed, because only 1.67 of 22.03 GiB was free (the
+    first run's engine was still loaded). No training happened. It added a 0-step ledger row.
+  - **Re-run 2** (fresh runtime): **bug found.** `resumed_from: null`. The finished run was
+    retrained from scratch (3 steps, 0.092 h), and `ckpt_final/`, the snapshots and the logs on
+    Drive were overwritten.
+    - Cause: finalize moves the last checkpoint to `ckpt_final/`, and restore only looks in `ckpt/`.
+    - The first run's bundle survives only as Aniket's downloaded copy.
+    - TRL loss at steps 1–2 was identical to the first run to 6 digits (0.021907, −0.102307). Step 3
+      differed (0.050631 vs 0.072526).
+  - **Fixed in branch `aniket/smoke-results`** (CPU-tested):
+    - a finished run returns `already_complete` and never retrains
+    - `run_identity.json` (config hash + max_steps) makes the launcher refuse a dir that belongs to a
+      different run
+    - non-main runs now live under `runs/_<status>/…`, so smoke output can't mix with main runs.
+      Before this fix, a main `gold_only_rloo` seed 0 would have shared this smoke dir.
+    - a GPU free-memory guard
+    - `STOP_AFTER`, for a real resume test
+    - snapshots store tied weights once
+    - per-sample `is_ratio_seq` / `is_masked_tokens` fields, plus a per-step `is_masked_frac`
+  - The old smoke dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` is stale. It should be
+    deleted; otherwise the identity guard blocks that main run.
+
 ## Next steps
-1. 3-step GPU smoke (`MODE="smoke"`): the notebook creates Drive `data/splits.json` and checks its
-   SHA-256 (`e6e1976c…`, generated locally 2026-11-17: eval 500, train 1600, pilot 2500, bank 200).
+1. GPU resume test at the new commit: smoke with `STOP_AFTER = 2`, then a new runtime with
+   `STOP_AFTER = None` (expect a resume from checkpoint-2), then once more (expect `already_complete`).
 2. Pilot (10k samples; needs Aniket's go-ahead) → marker and constants.
 3. Siddharth's sign-off (incl. P2), dated predictions, then commit `docs/prereg.md`. Only then main runs.
 

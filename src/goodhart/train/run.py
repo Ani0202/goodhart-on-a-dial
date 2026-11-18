@@ -23,7 +23,7 @@ from goodhart.rewards.gold import GoldConfig, GoldScorer
 from goodhart.rewards.proxy import ProxyReward
 from goodhart.runlog.meta import write_meta
 from goodhart.runlog.sink import DuplicateTracker, RunLog
-from goodhart.train.callbacks import DIAL_STATE, DialCallback, latest_local_checkpoint
+from goodhart.train.callbacks import DIAL_STATE, DialCallback, StopAfter, latest_local_checkpoint
 from goodhart.train.config import PROBE_PLACEHOLDERS, build_dial_options, build_grpo_args
 from goodhart.train.trainer import DialGRPOTrainer
 
@@ -34,7 +34,7 @@ def run_id_of(cfg: dict) -> str:
 
 def build_trainer(cfg: dict, run_dir: str | Path, *, gold: GoldScorer | None = None,
                   on_checkpoint: Callable | None = None, save_snapshots: bool = True,
-                  max_steps: int | None = None) -> DialGRPOTrainer:
+                  max_steps: int | None = None, stop_after: int | None = None) -> DialGRPOTrainer:
     run_dir = Path(run_dir)
     validate_for_status(cfg)
     placeholders = None if get(cfg, "run.status") == "main" else PROBE_PLACEHOLDERS
@@ -67,6 +67,10 @@ def build_trainer(cfg: dict, run_dir: str | Path, *, gold: GoldScorer | None = N
         dial=dial, proxy=proxy, runlog=runlog, dup=DuplicateTracker(),
     )
     trainer.add_callback(DialCallback(trainer, run_dir, save_snapshots=save_snapshots, on_checkpoint=on_checkpoint))
+    if stop_after is not None:
+        if stop_after % args.save_steps:
+            raise ValueError(f"stop_after={stop_after} must be a multiple of save_steps={args.save_steps}")
+        trainer.add_callback(StopAfter(stop_after))
     return trainer
 
 
