@@ -36,6 +36,9 @@ Flags already raised for you:
   `ckpt_final/checkpoint-3`. It also counts the weights that differ from the base. Output:
   `eval/kl_precision_check.json` in the run dir. Descriptive only. Snapshot folders are `snapshots/step_<s:05d>`
   (e.g. `step_00002`), so your guess was right.
+  **Result (2026-11-20):** the stored 0.153 nats/seq at steps 2–3 is a bf16 numerics floor. With the same
+  snapshot weights computed in fp32 it is 5.2e-6 / 5.9e-6, and the fp32 master at step 3 gives 0.0039.
+  Table and proposals KL1 (fp32 eval KL) / KL2 (training-side flag) are in `docs/decisions.md`; both need you.
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the

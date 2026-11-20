@@ -58,3 +58,25 @@ control) and need Siddharth's sign-off.** No hypothesis threshold, grid value or
 | SM2 | vLLM importance-sampling mode (amends T3) | `token_truncate`, cap 3.0 (TRL's default cap, unchanged); correction stays on | TRL's default `sequence_mask` uses one ratio per sequence, the exponential of the summed per-token log-ratio differences. Its spread grows with length, and sequences above the cap get **zero gradient**, so long completions are dropped more often. That is a length-dependent selection inside the trainer, the confound TA point 3 warns about, and marker counts grow with length too. In the smoke the IS ratio's minimum was 0 (masked sequences) and its mean fell to 0.90 at step 3. `token_truncate` weights each token by its own ratio clamped at 3, the "truncated IS" remedy for the training–inference mismatch: per-token variance does not grow with length, and no sample is dropped. The bias from ignoring prefix ratios is small because, with one optimizer step per batch, the only mismatch is numerical (smoke: mean absolute per-token log-ratio difference 0.024–0.025, max 0.54 < log 3). Logged per sample: `is_weight_mean`, `is_capped_tokens`, `is_masked_tokens` (`docs/log_schema.md`) | accepted 2026-11-18; **Siddharth sign-off pending** |
 | SM3 | 200-token cap (FIXED) and truncation | Cap unchanged (fixed setting). `mask_truncated_completions` stays false (G14 re-confirmed). Truncated completions are scored by the gold model as written. Added descriptive analyses (no new thresholds): the pilot reports U and marker counts for truncated vs complete samples, the share of above-p90 samples that are truncated, the maximum count, and partial r(count, U \| length, truncated). Each run reports the truncation rate over training (`truncated` in the sample logs) and on the eval samples. Prereg Part E adds ΔU among complete eval samples as a sensitivity | In the smoke, 48 % of base completions hit 200 tokens. Masking truncated completions would remove about half of every batch from the loss and give a strong push toward short outputs, a large intervention that interacts with markers and length. Keeping it unmasked applies the same environment to every arm. The cap also bounds marker counts, so the reachable tail of E is finite; the pilot measures how much | accepted 2026-11-18 |
 
+## KL precision (2026-11-20): PROPOSED, needs both humans
+
+Siddharth's noise-floor question, measured by `MODE="kl_check"` on the smoke run (`runs/_smoke/.../eval/kl_precision_check.json`,
+L4, TF32 off; 2,000 eval samples per step; mean completion 144 tokens):
+
+| Step | Weights differing from base (bf16 snapshot) | Eval KL, bf16 compute (as stored) | Same snapshot, fp32 compute | fp32 master weights, fp32 compute |
+|---|---|---|---|---|
+| 1 | 0 | 0 | 0 | n/a |
+| 2 | 0.088 % (max abs 1.2e-7) | 0.1533 nats/seq | 5.2e-6 | n/a |
+| 3 | 0.22 % (max abs 4.8e-7) | 0.1538 | 5.9e-6 | 0.0039 (master differs from base in 99.1 % of elements; rounded to bf16 it equals the snapshot exactly) |
+
+So the stored eval KL at steps 2–3 is **a bf16 numerics floor**: any difference in weights changes bf16 rounding
+in the forward pass by ~1e-3 nats per token, about 30,000× the fp32 value for the same weights. The bf16
+recomputation reproduced the stored values exactly, so the effect is deterministic, not sampling noise. The
+per-sample bf16 and fp32 values correlate (r = 0.83 / 0.85), so the floor grows with completion length.
+
+| ID | Item | Proposal | Rationale | Status |
+|---|---|---|---|---|
+| KL1 | Eval KL compute precision (G9's estimator is unchanged) | Compute the eval sequence KLs (analytic primary, k1, k3) with **both models in fp32, TF32 off**, on the bf16 snapshot weights. Keep the bf16 values as a stored secondary column | The snapshot's bf16 weights are what vLLM samples from, so they are the behavior policy to measure. bf16 compute adds a floor of ~0.15 nats/seq that would sit under every KL* and matched-KL read, and it grows with length (TA 3). The stored `gen_step_*` files hold the token ids, so every run can be recomputed offline whichever way this is decided. Cost not measured separately: the whole kl_check session (3 steps in bf16 + fp32, plus the master) took 0.27 h ≈ 0.53 units | **proposed (agent) 2026-11-20; needs Aniket + Siddharth** |
+| KL2 | Training-side KL (TRL `kl` log and the β = 0.1 penalty) | **No change proposed** (fixed settings: fp32 master + bf16 autocast, β = 0.1). Flag only | Agent's inference, not measured directly: the training forward passes also run in bf16, so TRL's per-token KL likely has the same floor. Smoke step 3 logged 7.6e-4/token, against ≤ 2.7e-5/token for the fp32 master vs base. If so, the β penalty acts mostly on rounding noise early in training. Its size relative to the real KL later in a 300-step run is unknown until the gold-only runs. This touches a fixed setting and TRL's KL behavior, so it is the humans' call | **flag for humans** |
+
+

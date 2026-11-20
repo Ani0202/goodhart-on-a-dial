@@ -188,9 +188,15 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   Added `goodhart.eval.kl_check` + notebook `MODE="kl_check"`: KL recomputed from the stored generations in bf16,
   in fp32 (TF32 off) and with the fp32 master checkpoint, plus counts of weights differing from the base.
   CPU-tested; not yet run on GPU.
+- **2026-11-20** (Aniket, Colab L4, commit 76ebd0a; agent read `eval/kl_precision_check.json`) **KL precision check**,
+  `_smoke` run, 0.27 h ≈ 0.53 units. bf16 recompute reproduced the stored KLs exactly. Snapshot weights vs base:
+  step 1 identical; step 2 0.088 % of elements differ (max 1.2e-7); step 3 0.22 % (max 4.8e-7).
+  Analytic KL with the same weights in fp32: 5.2e-6 / 5.9e-6 nats/seq, against 0.153 / 0.154 in bf16.
+  fp32 master (step 3) vs base: 0.0039 nats/seq. **The stored eval KL at steps 2–3 is a bf16 numerics floor.**
+  Proposal KL1 (fp32 eval KL) and flag KL2 (training-side KL) are in `docs/decisions.md` for the humans.
 
 ## Next steps
-1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
+1. Humans decide KL1/KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
    `docs/prereg.md`. Only then main runs: base eval (status main, gives σ_U, G20), gold-only ×6 (KL*, G12 ΔU > 0).
 2. Delete the stale Drive dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` (pre-`_smoke` layout) before
    the main gold_only_rloo seed 0 run; otherwise the identity guard refuses it.
