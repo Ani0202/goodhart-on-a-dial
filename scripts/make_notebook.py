@@ -27,13 +27,17 @@ its own child process. Re-running resumes.
 `MODE="bank"` (G7): best-of-256 base samples on the 200 bank prompts (51,200 samples, gold U in bf16 like the
 training reward), written to `bank/_<STATUS>/` (non-main only). Re-running resumes (finished shards are skipped).
 
+`MODE="kl_check"` (diagnostic): for an evaluated non-main run, recomputes the eval KL of every evaluated snapshot in
+bf16 and in fp32 (TF32 off), and with the fp32 master weights of `ckpt_final/` if present; writes
+`eval/kl_precision_check.json`.
+
 `STATUS`: `probe` (week-1 probe), `smoke` (3-step GPU smoke), `dev`, or `main` (**only after the
 pre-registration is signed**; requires `PREREG_SHA` and the registry assignment). Non-main runs are stored under
 `runs/_<status>/…`, main runs under `runs/<tier>/…`. Re-running a finished run returns `already_complete` and
 never retrains. **Start each run in a fresh runtime** (Runtime → Disconnect and delete runtime): vLLM does not
 free GPU memory inside a kernel."""),
     (PY, """# --- parameters ---
-MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | eval
+MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | eval | kl_check
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
 ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
@@ -156,6 +160,28 @@ elif MODE == "bank":  # best-of-256 base samples on the 200 bank prompts (G7); n
         "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "bank"})
     print(f"bank session {wall_h:.2f} h")
     print(open(f"{B}/meta.json").read())
+elif MODE == "kl_check":  # diagnostic: eval KL recomputed in bf16 and fp32 (+ fp32 master weights), descriptive
+    import glob, time
+    from goodhart.colab.bootstrap import check_gpu_free, resolve_run_config, run_relpath
+    from goodhart.colab.cost import append as ledger_append, units_estimate
+    assert STATUS != "main", "diagnostic on non-main runs only"
+    check_gpu_free()
+    cfg = resolve_run_config(ARM, SEED, status=STATUS)
+    RUN = f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}"
+    steps = sorted(int(p.split("_")[-1].split(".")[0]) for p in glob.glob(f"{RUN}/eval/samples_step_*.jsonl.gz"))
+    ckpts = sorted(glob.glob(f"{RUN}/ckpt_final/checkpoint-*"), key=lambda p: int(p.rsplit("-", 1)[1]))
+    cmd = [sys.executable, "-m", "goodhart.eval.kl_check", "--run-dir", RUN, "--steps", ",".join(map(str, steps)),
+           "--out", f"{RUN}/eval/kl_precision_check.json"]
+    if ckpts:
+        cmd += ["--checkpoint", ckpts[-1], "--checkpoint-step", ckpts[-1].rsplit("-", 1)[1]]
+    t0 = time.time()
+    subprocess.run(cmd, check=True)
+    wall_h = (time.time() - t0) / 3600
+    ledger_append(f"{DRIVE_ROOT}/costs/ledger_{ACCOUNT}.csv", {
+        "run_id": f"kl_check:{run_relpath(cfg)}", "account": ACCOUNT, "session_start": t0, "session_end": time.time(),
+        "wall_hours": round(wall_h, 4), "gpu": env["gpu_kind"], "steps_done": 0,
+        "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "kl_check"})
+    print(f"kl_check {wall_h:.2f} h -> {RUN}/eval/kl_precision_check.json")
 elif MODE in ("smoke", "train"):
     over = {"colab": {"units_per_hour": {"L4": UNITS_PER_HOUR or 1.94}}}
     if MODE == "smoke":  # 3-step GPU smoke with SMOKE placeholder constants (never 'main')

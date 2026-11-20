@@ -30,6 +30,12 @@ Flags already raised for you:
   variants), t = 3, λ = 0.5 → a = 0.9793, and SM1's clip = 24. Numbers and reasons are in `docs/decisions.md`
   (G3, G4, t, SM1). For your reward reimplementation: E = a·x for x ≤ 3; above, E = a·3·(x/3)^p with
   p = ½, 1, 2 (Slow, Linear, Fast), x = count of `(` after canonicalization (`docs/spec_reward.md`).
+- **KL noise floor (your request, 2026-11-20):** `goodhart.eval.kl_check` (notebook `MODE="kl_check"`) recomputes
+  the eval KL of each evaluated smoke snapshot from the stored generations (`eval/gen_step_<s>.jsonl.gz`, which
+  hold the token ids), three ways: bf16 as in the eval, fp32 with TF32 off, and the fp32 master weights of
+  `ckpt_final/checkpoint-3`. It also counts the weights that differ from the base. Output:
+  `eval/kl_precision_check.json` in the run dir. Descriptive only. Snapshot folders are `snapshots/step_<s:05d>`
+  (e.g. `step_00002`), so your guess was right.
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the

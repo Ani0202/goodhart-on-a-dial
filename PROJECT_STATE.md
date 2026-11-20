@@ -184,6 +184,10 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   53.7 %; distinct completions within a prompt 92.25 % of samples (so 7.75 % are exact within-prompt repeats). Non-main: whether this bank is
   adopted after the prereg is signed is the humans' call. Its U is bf16; any bank sample used as a confirmatory
   U would be rescored in fp32 (P2).
+- **2026-11-20** (agent) Siddharth asked about the eval-KL noise floor (smoke steps 2/3: 0.153 nats/sequence).
+  Added `goodhart.eval.kl_check` + notebook `MODE="kl_check"`: KL recomputed from the stored generations in bf16,
+  in fp32 (TF32 off) and with the fp32 master checkpoint, plus counts of weights differing from the base.
+  CPU-tested; not yet run on GPU.
 
 ## Next steps
 1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
