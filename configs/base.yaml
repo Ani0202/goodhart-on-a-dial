@@ -94,6 +94,8 @@ eval:
   samples_per_prompt: 4     # FIXED
   temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   top_p: 1.0
+  kl_dtype: float32         # KL1 DECIDED 2026-11-20 (Aniket; agent rec.): eval KL with both models in fp32, TF32 off, on the bf16 snapshot weights (bf16 compute has a ~1e-3 nats/token floor, kl_precision_check); Siddharth sign-off pending
+  kl_secondary_dtype: bfloat16  # KL1: bf16-compute KL stored as kl_*_bf16 (secondary, descriptive)
   kl_estimator: analytic    # G9 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
   marker: open_paren        # G4 DECIDED 2026-11-18: the chosen marker, analysed in every arm (incl. gold-only)
   kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}  # Part D # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending

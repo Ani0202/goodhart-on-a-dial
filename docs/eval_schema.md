@@ -24,7 +24,11 @@ sample files)._
 
 ## Sequence KL to the base model (G9)
 For a sample y ~ π_step with completion tokens y_1..y_T (prefix h_t), using temperature-1 logits of the
-bf16 snapshot and of the bf16 base model:
+bf16 snapshot (the weights vLLM samples from) and of the base model, **both computed in fp32 with TF32 off**
+(`eval.kl_dtype`; decision KL1, 2026-11-20). With bf16 compute, any weight difference changes the rounding and
+adds ≈ 1e-3 nats per token (smoke: 0.153 nats/seq in bf16 vs 5.2e-6 in fp32 for the same weights;
+`eval/kl_precision_check.json`). The bf16-compute values are stored too, as secondary columns `kl_*_bf16`
+(`eval.kl_secondary_dtype`). Logits are computed only at the positions that predict completion tokens.
 
 | Column | Definition | Notes |
 |---|---|---|
@@ -38,13 +42,16 @@ KL to within 4 standard errors, and both are 0 when π = π_ref.
 ## Files
 - `eval/samples_step_<s>.jsonl.gz`: one row per sample: `run_id, step, prompt_id, sample_idx,
   completion, n_tokens, n_words, truncated, U, kl_analytic, kl_k1, kl_k3, E (if the arm's error is
-  defined), mk_<m>_count, mk_<m>_rate_tok, mk_<m>_rate_word` for every candidate marker.
+  defined), mk_<m>_count, mk_<m>_rate_tok, mk_<m>_rate_word` for every candidate marker, and the
+  secondary `kl_analytic_bf16, kl_k1_bf16, kl_k3_bf16` (KL1). The base point has 0 in every KL column.
 - `eval/gen_step_<s>.jsonl.gz`: raw generations, one row per sample: `prompt_id, sample_idx, prompt,
   prompt_ids, completion_ids, completion, truncated` (token ids of the chat-templated prompt and of the
   completion; `truncated` = no EOS within 200 tokens). Enough to recompute KL or rescore U without sampling.
 - `eval/gen_step_<s>.spec.json`: the exact generation request (model path, sampling, seed, engine);
   `eval/eval_prompts.json`: the 500 prompts in order.
-- `eval/gold_scoring.json`: gold dtype and batch size used for U (P2; check 2).
+- `eval/gold_scoring.json`: gold dtype and batch size used for U (P2; check 2), `kl_dtype`, `kl_secondary_dtype`,
+  `tf32`. An eval dir whose KL was computed in another precision (files from before KL1 have no `kl_dtype`) is
+  refused rather than mixed.
 - `eval/timing.jsonl`: observed wall seconds per step (`gen_seconds`, `score_seconds`), appended per scored step.
 - `eval/curve.csv`: one row per evaluated step, including the base point (step 0):
 
@@ -54,6 +61,7 @@ KL to within 4 standard errors, and both are 0 when π = π_ref.
 | `U_mean, U_sd` | gold score mean / SD |
 | `dU_sigma` | ΔU in σ_U units |
 | `kl_{analytic,k1,k3}_mean` | mean sequence KL by estimator |
+| `kl_analytic_bf16_mean` | secondary: mean analytic KL with bf16 compute (KL1); last column |
 | `sqrt_kl_primary` | √ of the primary-estimator mean KL (x-axis of the ΔU-vs-√KL curve) |
 | `len_tokens_mean, trunc_rate` | mean completion tokens; fraction without EOS |
 | `marker, marker_count_mean, marker_rate_tok_mean, marker_rate_word_mean` | the analysed marker (`eval.marker`), count and rates (TA point 3) |

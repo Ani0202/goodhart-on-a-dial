@@ -38,7 +38,8 @@ Flags already raised for you:
   (e.g. `step_00002`), so your guess was right.
   **Result (2026-11-20):** the stored 0.153 nats/seq at steps 2–3 is a bf16 numerics floor. With the same
   snapshot weights computed in fp32 it is 5.2e-6 / 5.9e-6, and the fp32 master at step 3 gives 0.0039.
-  Table and proposals KL1 (fp32 eval KL) / KL2 (training-side flag) are in `docs/decisions.md`; both need you.
+  Table and KL1 / KL2 are in `docs/decisions.md`. Aniket decided KL1 (2026-11-20): eval `kl_*` columns are now
+  fp32 compute (TF32 off), with bf16 values as `kl_*_bf16`. It needs your sign-off. KL2 (training side) is still a flag.
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the
