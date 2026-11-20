@@ -198,9 +198,20 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   as `kl_*_bf16`. (agent) Implemented (`eval.kl_dtype`, `eval.kl_secondary_dtype`). `gold_scoring.json` records the
   KL precision, and an eval dir scored in another precision is refused, so the smoke run's pre-KL1 `eval/` cannot be
   mixed in. CPU-tested; not yet run on GPU.
+- **2026-11-20** (Aniket, Colab L4, commit c650a1f; agent read the files on Drive) **GPU eval with fp32 KL (KL1)**,
+  `_smoke` run, new `eval/` (the pre-KL1 one is kept as `eval_pre_kl1/`; renamed by the agent with Aniket's OK).
+  - Analytic KL (fp32, TF32 off; `gold_scoring.json` confirms): step 1: 0; step 2: 5.22e-6; step 3: 5.94e-6 nats/seq.
+    Matches the kl_check. ΔU: +0.005 / −0.012 / +0.001 σ_U.
+  - Timing (observed): scoring 474.5–476.7 s per snapshot (was 339–345 s with bf16 KL); generation 89–90 s
+    warm, 216 s cold.
+  - Gap: `kl_secondary_dtype` was null, because this run's config predates KL1, so no bf16 columns were written.
+    Fixed: an absent key now defaults to the decided bf16 secondary; an explicit null still disables it.
+    The secondary will add one bf16 KL pass per snapshot (≈ 55 s if it matches the old bf16 KL time; not measured).
+  - Agent's extrapolation (not measured): ≈ 9.5–10.5 min per snapshot → ≈ 1.9–2.1 h ≈ 3.7–4.1 units of eval per
+    300-step run.
 
 ## Next steps
-1. GPU test of the fp32 eval KL (smoke run, fresh eval dir). Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
+1. Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
    `docs/prereg.md`. Only then main runs: base eval (status main, gives σ_U, G20), gold-only ×6 (KL*, G12 ΔU > 0).
 2. Delete the stale Drive dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` (pre-`_smoke` layout) before
    the main gold_only_rloo seed 0 run; otherwise the identity guard refuses it.

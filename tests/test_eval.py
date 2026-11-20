@@ -296,3 +296,17 @@ def test_eval_kl_fp32_primary_bf16_secondary(tmp_path) -> None:
     meta_path.write_text(json.dumps({"gold_dtype": "float32", "gold_batch_size": 4}))
     with pytest.raises(ValueError, match="KL1"):
         evaluate_run(run, tmp_path / "base", cfg=cfg, evaluator=Evaluator(cfg, engine="hf"))
+
+
+def test_kl_secondary_defaults_to_bf16_for_pre_kl1_configs() -> None:
+    """A resolved config written before KL1 has no eval.kl_secondary_dtype; the bf16 secondary still applies
+    (GPU eval 2026-11-20 on the smoke run's old config wrote kl_secondary_dtype null)."""
+    from goodhart.eval.run_eval import Evaluator
+
+    cfg = smoke_cfg()
+    cfg["eval"].pop("kl_secondary_dtype", None)
+    cfg["eval"].pop("kl_dtype", None)
+    ev = Evaluator(cfg, engine="hf")
+    assert (ev.kl_dtype, ev.kl_secondary) == ("float32", "bfloat16")
+    cfg["eval"]["kl_secondary_dtype"] = None
+    assert Evaluator(cfg, engine="hf").kl_secondary is None
