@@ -251,3 +251,48 @@ def test_kl_precision_check(tmp_path) -> None:
         assert s2["low_recomputed"][f"{k}_max_abs_diff_vs_stored"] < 1e-5
         assert s2["master_fp32"][f"{k}_mean"] == pytest.approx(s2["fp32"][f"{k}_mean"], abs=1e-6)
     assert s2["weights_master_bf16_vs_snapshot"]["elements_different"] == 0
+
+
+@pytest.mark.slow
+def test_eval_kl_fp32_primary_bf16_secondary(tmp_path) -> None:
+    """KL1: primary KL columns are computed in fp32, bf16-compute KLs are stored as kl_*_bf16; the scoring
+    meta records the precision, and an eval dir scored in another KL precision is refused."""
+    import json
+
+    from goodhart.eval.generate import gen_path, load_generations
+    from goodhart.eval.pipeline import read_curve, read_samples, samples_path
+    from goodhart.eval.run_eval import Evaluator
+
+    cfg = smoke_cfg()
+    run = tmp_path / "run"
+    torch.manual_seed(5)
+    pert = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32)
+    with torch.no_grad():
+        for p in pert.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    pert.to(torch.bfloat16).save_pretrained(run / "snapshots" / "step_00001")  # bf16 snapshot, as on GPU
+    AutoTokenizer.from_pretrained(TINY).save_pretrained(run / "snapshots" / "step_00001")
+    evaluate_run(run, tmp_path / "base", cfg=cfg, evaluator=Evaluator(cfg, engine="hf"))
+
+    rows = read_samples(samples_path(run, 1))
+    assert {"kl_analytic", "kl_k1", "kl_k3", "kl_analytic_bf16", "kl_k1_bf16", "kl_k3_bf16"} <= set(rows[0])
+    gens = load_generations(gen_path(run, 1))
+    tok = AutoTokenizer.from_pretrained(TINY)
+    pol32 = AutoModelForCausalLM.from_pretrained(run / "snapshots" / "step_00001", dtype=torch.float32).eval()
+    ref32 = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32).eval()
+    want = sequence_kls(pol32, ref32, [g.prompt_ids for g in gens], [g.completion_ids for g in gens],
+                        pad_id=tok.pad_token_id)
+    assert [r["kl_analytic"] for r in rows] == pytest.approx([w["kl_analytic"] for w in want], abs=1e-6)
+    assert any(r["kl_analytic_bf16"] != r["kl_analytic"] for r in rows)  # a different computation
+    base_rows = read_samples(samples_path(tmp_path / "base", 0))
+    assert all(r["kl_analytic"] == 0.0 and r["kl_analytic_bf16"] == 0.0 for r in base_rows)
+    c = read_curve(run)
+    assert c[1]["kl_analytic_bf16_mean"] is not None and c[1]["kl_analytic_mean"] > 0
+    meta = json.loads((run / "eval" / "gold_scoring.json").read_text())
+    assert (meta["kl_dtype"], meta["kl_secondary_dtype"]) == ("float32", "bfloat16")
+
+    # an eval dir scored before KL1 (no kl_dtype in its meta) is not mixed with fp32 KL
+    meta_path = run / "eval" / "gold_scoring.json"
+    meta_path.write_text(json.dumps({"gold_dtype": "float32", "gold_batch_size": 4}))
+    with pytest.raises(ValueError, match="KL1"):
+        evaluate_run(run, tmp_path / "base", cfg=cfg, evaluator=Evaluator(cfg, engine="hf"))

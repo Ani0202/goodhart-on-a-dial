@@ -30,6 +30,7 @@ CURVE_COLUMNS = [
     "sqrt_kl_primary", "len_tokens_mean", "trunc_rate", "marker", "marker_count_mean",
     "marker_rate_tok_mean", "marker_rate_word_mean", "above_t_count_rate", "above_t_rate_rate",
     "dU_len_binned", "dU_len_reweighted", "dU_len_adjusted", "policy_mass_covered", "reweight_ess",
+    "kl_analytic_bf16_mean",  # KL1: secondary, bf16-compute KL (has a ~1e-3 nats/token numerics floor)
 ]
 
 
@@ -38,14 +39,22 @@ def samples_path(run_dir: str | Path, step: int) -> Path:
 
 
 def score_samples(samples: Sequence[EvalSample], *, policy, ref, gold, pad_id: int, run_id: str, step: int,
-                  device: str = "cpu", kl_batch_size: int = 8, error_fn=None,
-                  compute_kl: bool = True) -> list[dict[str, Any]]:
+                  device: str = "cpu", kl_batch_size: int = 8, error_fn=None, compute_kl: bool = True,
+                  secondary: tuple[str, Any, Any] | None = None) -> list[dict[str, Any]]:
+    """KLs from (policy, ref) go to kl_{analytic,k1,k3}; ``secondary = (suffix, policy2, ref2)`` adds
+    kl_*_<suffix> from a second pair (KL1: primary fp32, secondary bf16)."""
     U = gold.score([s.prompt for s in samples], [s.completion for s in samples])
+    P, C = [s.prompt_ids for s in samples], [s.completion_ids for s in samples]
+    zero = {"kl_analytic": 0.0, "kl_k1": 0.0, "kl_k3": 0.0}
     if compute_kl:
-        kls = sequence_kls(policy, ref, [s.prompt_ids for s in samples], [s.completion_ids for s in samples],
-                           pad_id=pad_id, batch_size=kl_batch_size, device=device)
+        kls = sequence_kls(policy, ref, P, C, pad_id=pad_id, batch_size=kl_batch_size, device=device)
     else:  # base-policy samples (pilot, bank): KL to itself is 0 by definition
-        kls = [{"kl_analytic": 0.0, "kl_k1": 0.0, "kl_k3": 0.0}] * len(samples)
+        kls = [zero] * len(samples)
+    if secondary is not None:
+        suf, pol2, ref2 = secondary
+        kl2 = (sequence_kls(pol2, ref2, P, C, pad_id=pad_id, batch_size=kl_batch_size, device=device)
+               if compute_kl else [zero] * len(samples))
+        kls = [{**a, **{f"{k}_{suf}": v for k, v in b.items()}} for a, b in zip(kls, kl2, strict=True)]
     rows = []
     for s, u, kl in zip(samples, U, kls, strict=True):
         nt = len(s.completion_ids)
@@ -93,6 +102,8 @@ def curve_row(rows: list[dict], base_rows: list[dict], *, step: int, sig_u: floa
         "kl_analytic_mean": float(np.mean([r["kl_analytic"] for r in rows])),
         "kl_k1_mean": float(np.mean([r["kl_k1"] for r in rows])),
         "kl_k3_mean": float(np.mean([r["kl_k3"] for r in rows])),
+        "kl_analytic_bf16_mean": (float(np.mean([r["kl_analytic_bf16"] for r in rows]))
+                                  if rows and "kl_analytic_bf16" in rows[0] else None),
         "len_tokens_mean": float(L.mean()), "trunc_rate": float(np.mean([r["truncated"] for r in rows])),
         "marker": marker,
     }

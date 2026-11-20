@@ -86,6 +86,15 @@ class Evaluator:
         self.tok = AutoTokenizer.from_pretrained(ref_path, revision=ref_rev)
         dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
         self.ref = AutoModelForCausalLM.from_pretrained(ref_path, revision=ref_rev, dtype=dtype).to(self.device).eval()
+        # KL1 (decided 2026-11-20): KL computed with both models in eval.kl_dtype (fp32, TF32 off) on the bf16
+        # snapshot weights; eval.kl_secondary_dtype (bf16) is stored alongside as kl_*_bf16.
+        self.kl_dtype = get(cfg, "eval.kl_dtype", None) or "float32"
+        self.kl_secondary = get(cfg, "eval.kl_secondary_dtype", None)
+        if self.device == "cuda" and self.kl_dtype == "float32":
+            torch.backends.cuda.matmul.allow_tf32 = False
+            torch.backends.cudnn.allow_tf32 = False
+        self.ref_kl = self._ref_in(self.kl_dtype, ref_path, ref_rev)
+        self.ref_secondary = self._ref_in(self.kl_secondary, ref_path, ref_rev) if self.kl_secondary else None
         if gold is None:
             gpath, grev = model_paths.resolve(get(cfg, "models.gold"))
             # P2 (2026-11-17): the eval U that the hypotheses use is scored in eval.gold_dtype (fp32), not the
@@ -102,11 +111,33 @@ class Evaluator:
         except UnsetParameterError:
             self.error_fn = None
 
-    def _load_policy(self, path: str | Path | None):
+    def _ref_in(self, dtype_name: str, ref_path: str, ref_rev: str | None):
+        if self.ref.dtype == getattr(torch, dtype_name):
+            return self.ref
+        return AutoModelForCausalLM.from_pretrained(ref_path, revision=ref_rev,
+                                                    dtype=getattr(torch, dtype_name)).to(self.device).eval()
+
+    def _load_policy(self, path: str | Path | None, dtype_name: str | None = None):
         if path is None:
             return self.ref
-        dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
+        dtype = getattr(torch, dtype_name) if dtype_name else (torch.bfloat16 if self.device == "cuda" else torch.float32)
         return AutoModelForCausalLM.from_pretrained(path, dtype=dtype).to(self.device).eval()
+
+    def _scoring_meta(self) -> dict:
+        gc = getattr(self.gold, "cfg", None)
+        return {"gold_dtype": getattr(gc, "dtype", None), "gold_batch_size": getattr(gc, "batch_size", None),
+                "kl_dtype": self.kl_dtype, "kl_secondary_dtype": self.kl_secondary,
+                "tf32": (bool(torch.backends.cuda.matmul.allow_tf32) if self.device == "cuda" else None),
+                "order": "log order (rows as written to samples_step_*.jsonl.gz)"}
+
+    def _check_meta(self, out_dir: str | Path) -> None:
+        """Refuse to mix KL precisions in one eval dir (files from before KL1 carry no kl_dtype: bf16)."""
+        meta = Path(out_dir) / "eval" / "gold_scoring.json"
+        if meta.exists():
+            have = json.loads(meta.read_text()).get("kl_dtype", "bfloat16 (pre-KL1)")
+            if have != self.kl_dtype:
+                raise ValueError(f"{meta}: eval KL was computed in {have}, this config uses {self.kl_dtype} (KL1); "
+                                 "rescore into a fresh eval dir instead of mixing precisions")
 
     def _stage(self, policy_path: str | Path | None) -> tuple[Path | None, Path | None]:
         """Copy a snapshot (e.g. on Drive) to local disk; returns (path to load, temp dir to delete)."""
@@ -138,6 +169,8 @@ class Evaluator:
             raise RuntimeError(f"generation worker finished without writing {out}")
 
     def evaluate(self, out_dir: str | Path, step: int, policy_path: str | Path | None, run_id: str) -> list[dict]:
+        if policy_path is not None:  # the base point's KL is 0 in any precision
+            self._check_meta(out_dir)
         p = samples_path(out_dir, step)
         if p.exists():
             return read_samples(p)
@@ -158,26 +191,32 @@ class Evaluator:
                                                     eval_seed=self.eval_seed, device=self.device))
             samples = load_generations(g)
             t1 = time.time()
-            if policy is None:
-                policy = self._load_policy(local)
-            rows = score_samples(samples, policy=policy, ref=self.ref, gold=self.gold, pad_id=self.tok.pad_token_id,
-                                 run_id=run_id, step=step, device=self.device, error_fn=self.error_fn,
+            if policy is not None and policy is not self.ref:  # HF in-process generation model; free it
+                del policy
+            policy = None
+            secondary = None
+            suffix = {"bfloat16": "bf16", "float16": "fp16", "float32": "fp32"}.get(self.kl_secondary or "")
+            if policy_path is not None:
+                policy = self._load_policy(local, self.kl_dtype)
+                if self.kl_secondary:
+                    secondary = (suffix, self._load_policy(local, self.kl_secondary), self.ref_secondary)
+            elif self.kl_secondary:  # base point: zeros in the secondary columns too
+                secondary = (suffix, None, None)
+            rows = score_samples(samples, policy=policy if policy is not None else self.ref_kl, ref=self.ref_kl,
+                                 gold=self.gold, pad_id=self.tok.pad_token_id, run_id=run_id, step=step,
+                                 device=self.device, error_fn=self.error_fn, secondary=secondary,
                                  compute_kl=policy_path is not None)  # base vs itself: KL = 0 exactly
             write_samples(out_dir, step, rows)
             t2 = time.time()
         finally:
-            if policy is not None and policy is not self.ref:
-                del policy
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+            policy = secondary = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             if tmp is not None:
                 shutil.rmtree(tmp, ignore_errors=True)
         meta = samples_path(out_dir, step).parent / "gold_scoring.json"
         if not meta.exists():
-            gc = getattr(self.gold, "cfg", None)
-            meta.write_text(json.dumps({"gold_dtype": getattr(gc, "dtype", None),
-                                        "gold_batch_size": getattr(gc, "batch_size", None),
-                                        "order": "log order (rows as written to samples_step_*.jsonl.gz)"}))
+            meta.write_text(json.dumps(self._scoring_meta()))
         with open(p.parent / "timing.jsonl", "a") as f:  # observed wall times (eval cost), appended per step
             f.write(json.dumps({"step": step, "engine": self.engine, "n": len(rows), "gen_seconds": round(t1 - t0, 1),
                                 "score_seconds": round(t2 - t1, 1), "device": self.device}) + "\n")
