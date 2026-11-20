@@ -214,3 +214,40 @@ def test_chunked_kl_matches_full_logits() -> None:
         for w, x in zip(want, got, strict=True):
             for k in w:
                 assert x[k] == pytest.approx(w[k], abs=1e-5), (bs, chunk, k)
+
+
+@pytest.mark.slow
+def test_kl_precision_check(tmp_path) -> None:
+    """Diagnostic for the KL noise-floor question: on CPU (stored KLs are fp32), recomputation reproduces the
+    stored values; an unchanged snapshot gives KL 0 and 0 differing weights; a master checkpoint equal to
+    the snapshot gives the same KL and 0 differing weights after rounding."""
+    import shutil
+
+    from goodhart.eval.kl_check import run_check
+    from goodhart.eval.run_eval import Evaluator
+
+    cfg = smoke_cfg()
+    run = tmp_path / "run"
+    tok = AutoTokenizer.from_pretrained(TINY)
+    base = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32)
+    base.save_pretrained(run / "snapshots" / "step_00001")
+    torch.manual_seed(3)
+    pert = AutoModelForCausalLM.from_pretrained(TINY, dtype=torch.float32)
+    with torch.no_grad():
+        for p in pert.parameters():
+            p.add_(0.05 * torch.randn_like(p))
+    pert.save_pretrained(run / "snapshots" / "step_00002")
+    for s in (1, 2):
+        tok.save_pretrained(run / "snapshots" / f"step_{s:05d}")
+    shutil.copytree(run / "snapshots" / "step_00002", tmp_path / "ckpt")
+    evaluate_run(run, tmp_path / "base", cfg=cfg, evaluator=Evaluator(cfg, engine="hf"))
+
+    rep = run_check(run, [1, 2], ref_path=TINY, checkpoint=tmp_path / "ckpt", checkpoint_step=2, low_dtype="float32")
+    s1, s2 = rep["steps"]["1"], rep["steps"]["2"]
+    assert s1["weights_snapshot_vs_base"]["elements_different"] == 0
+    assert s1["fp32"]["kl_analytic_mean"] == pytest.approx(0.0, abs=1e-7)
+    assert s2["weights_snapshot_vs_base"]["frac_different"] > 0.9 and s2["fp32"]["kl_analytic_mean"] > 0
+    for k in ("kl_analytic", "kl_k1", "kl_k3"):
+        assert s2["low_recomputed"][f"{k}_max_abs_diff_vs_stored"] < 1e-5
+        assert s2["master_fp32"][f"{k}_mean"] == pytest.approx(s2["fp32"][f"{k}_mean"], abs=1e-6)
+    assert s2["weights_master_bf16_vs_snapshot"]["elements_different"] == 0
