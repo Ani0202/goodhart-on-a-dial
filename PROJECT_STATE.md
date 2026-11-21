@@ -221,6 +221,15 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   `enable_thinking=false` (in the cache key). Live check through the harness: one SYNTHETIC pair, both
   orders, correct answer chosen in both (p 0.983 / 0.992). The endpoint also lists qwen3.8-27b-r2/-r3 and
   non-Qwen models (not used).
+- **2026-11-21** (agent) Main-run gates and KL2 measurement:
+  - `scripts/main_readiness.py`: per registry run, the relevant UNSET parameters for `main` and fixed-setting
+    deviations; plus registry status, the signed-prereg file, arms without seeds, and decisions awaiting
+    Siddharth's sign-off. Now: **29/29 Tier 1 configs complete for main**; registry `proposed`; no `docs/prereg.md`;
+    Tier 2/3 have no seeds; 17 decisions await Siddharth (G1, G3, G4, G9–G15, KL1, P2, SM1, SM2, T1–T3).
+  - New guard: a main run is refused while `configs/registry.yaml` has `status: proposed` (Aniket sets `confirmed`).
+  - `kl_check` gains `master_autocast_bf16`: fp32 master vs fp32 base under bf16 autocast, which is how the trainer
+    computes TRL's `kl` and the β penalty (accelerate wraps the reference model the same way). Gives a per-token
+    k3 comparable to TRL's log, to settle KL2 with a measurement. CPU-tested; not yet run on GPU.
 
 ## Next steps
 1. Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit

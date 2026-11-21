@@ -30,7 +30,7 @@ from goodhart import models as model_paths
 from goodhart.colab.ckpt_sync import COMPLETE, DriveSync, atomic_write_json, copy_tree_hashed, verify_dir
 from goodhart.colab.cost import append as ledger_append
 from goodhart.colab.cost import units_estimate
-from goodhart.colab.registry import assignment_for
+from goodhart.colab.registry import assignment_for, registry_status
 from goodhart.config import config_hash, deep_merge, get, load_config
 from goodhart.runlog.meta import versions
 
@@ -202,6 +202,9 @@ def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: s
         a = assignment_for(registry, arm, seed)
         if a.account != account:
             raise PermissionError(f"{a.run_id} is assigned to {a.account!r}, not {account!r}")
+        if registry_status(registry) != "confirmed":
+            raise PermissionError(f"{registry}: status is {registry_status(registry)!r}; the account split must be "
+                                  "confirmed by Aniket (status: confirmed) before any main run")
     cfg = resolve_run_config(arm, seed, status=status, prereg_sha=prereg_sha, overrides=overrides)
     run_rel = run_relpath(cfg)
     local = Path(local_root or get(cfg, "storage.local_root")) / run_rel

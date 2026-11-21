@@ -267,3 +267,35 @@ def test_main_status_requires_registry_assignment(tmp_path) -> None:
 def test_read_pins() -> None:
     pins = bootstrap.read_pins()
     assert pins["torch"] == "2.14.0" and pins["vllm"] == "0.33.0" and pins["trl"] == "1.18.0"
+
+
+def test_main_run_requires_confirmed_registry(tmp_path) -> None:
+    """The account split is 'proposed' until Aniket confirms it; a main run with the right account is still refused."""
+    import yaml
+
+    from goodhart.colab.registry import assignment_for, registry_status
+
+    reg = ROOT / "configs" / "registry.yaml"
+    assert registry_status(reg) == "proposed"
+    acct = assignment_for(reg, "gold_only_rloo", 0).account
+    with pytest.raises(PermissionError, match="confirmed"):
+        bootstrap.run("gold_only_rloo", 0, acct, status="main", prereg_sha="x", local_root=tmp_path,
+                      drive_root=tmp_path, check_env=False, fetch_models=False)
+    conf = yaml.safe_load(reg.read_text())
+    conf["status"] = "confirmed"
+    p = tmp_path / "registry.yaml"
+    p.write_text(yaml.safe_dump(conf))
+    assert registry_status(p) == "confirmed"
+
+
+def test_main_readiness_report() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("main_readiness", ROOT / "scripts" / "main_readiness.py")
+    mr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mr)
+    rep = mr.run_report()
+    tier1 = [r for r in rep["runs"] if r["run_id"].startswith("tier1/")]
+    assert len(tier1) == 29 and all(not r["unset"] and not r["fixed_deviations"] for r in tier1)
+    assert rep["registry_status"] == "proposed" and "KL1" in rep["decisions_pending_siddharth"]
+    assert "Main-run readiness" in mr.to_markdown(rep)

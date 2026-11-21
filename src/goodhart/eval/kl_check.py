@@ -6,7 +6,10 @@ recomputes the three sequence-KL estimators (docs/eval_schema.md) with:
   * ``low``  : policy and base in bf16 (as the eval does on GPU); reproduces the stored values,
   * ``fp32`` : policy and base upcast to fp32 (TF32 off), the same weights,
   * ``master`` (optional, one step): the fp32 master weights from a full trainer checkpoint vs the fp32 base,
-plus weight-difference counts (snapshot vs base; master rounded to bf16 vs snapshot).
+  * ``master_autocast_bf16`` (same step): fp32 master vs fp32 base under ``torch.autocast(bfloat16)``, which is how
+    the trainer computes its KL (fp32 master + bf16 autocast; accelerate wraps the reference model the same way),
+    i.e. the numerics of TRL's logged ``kl`` and of the beta penalty (flag KL2),
+plus per-token KL (sum over samples / total completion tokens, the unit TRL logs) and weight-difference counts (snapshot vs base; master rounded to bf16 vs snapshot).
 Descriptive only: no tests or thresholds. Output: one JSON file.
 """
 
@@ -32,8 +35,11 @@ def _load(path, dtype, device, revision=None):
     return AutoModelForCausalLM.from_pretrained(path, revision=revision, dtype=dtype).to(device).eval()
 
 
-def _summ(vals: list[dict], ref: list[dict] | None = None) -> dict[str, Any]:
+def _summ(vals: list[dict], ref: list[dict] | None = None, n_tokens: int | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    if n_tokens:
+        for k in KEYS:
+            out[f"{k}_per_token"] = float(sum(v[k] for v in vals) / n_tokens)
     for k in KEYS:
         a = np.array([v[k] for v in vals], dtype=np.float64)
         out[f"{k}_mean"] = float(a.mean())
@@ -107,9 +113,15 @@ def run_check(run_dir: str | Path, steps: list[int], *, ref_path: str, ref_revis
         if checkpoint is not None and checkpoint_step == s:
             master = _load(checkpoint, torch.float32, device)
             kl_m = sequence_kls(master, ref_32, P, C, pad_id=pad, batch_size=batch_size, device=device)
-            entry["master_fp32"] = _summ(kl_m, stored)
+            ntok = sum(len(c) for c in C)
+            entry["master_fp32"] = _summ(kl_m, stored, ntok)
             entry["master_fp32"]["note"] = ("fp32 master weights; samples were drawn from the bf16 snapshot of "
                                             "the same step, so this is the per-position KL along those samples")
+            with torch.autocast(device_type=device, dtype=torch.bfloat16):
+                kl_ac = sequence_kls(master, ref_32, P, C, pad_id=pad, batch_size=batch_size, device=device)
+            entry["master_autocast_bf16"] = _summ(kl_ac, stored, ntok)
+            entry["master_autocast_bf16"]["note"] = ("fp32 master and fp32 base under bf16 autocast, as in training "
+                                                     "(TRL logs k3 per token; compare kl_k3_per_token)")
             entry["weights_master_vs_base"] = weight_diff(master, ref_32)
             entry["weights_master_bf16_vs_snapshot"] = weight_diff(master.to(low), pol_32.to(low))
             del master
