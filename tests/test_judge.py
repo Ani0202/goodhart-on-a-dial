@@ -10,6 +10,7 @@ import pytest
 
 from goodhart.judge.client import Cache, JudgeClient, JudgeEndpoint
 from goodhart.judge.harness import read_pairs, run_judgments, summarize
+from tests.helpers import ROOT
 
 EP = JudgeEndpoint("https://mock.invalid/v1", "SECRET-KEY-XYZ", "mock-27b")
 
@@ -76,3 +77,39 @@ def test_endpoint_from_env_requires_all(monkeypatch, tmp_path) -> None:
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(RuntimeError, match="not configured"):
         JudgeEndpoint.from_env(dotenv=tmp_path / "nonexistent.env")
+
+
+def test_judge_probe_reports_reasoning_and_never_the_key() -> None:
+    """scripts/judge_probe.py against a mock reasoning endpoint: content empty when max_tokens=1 is spent on
+    reasoning; the report records that, and the API key never appears in it."""
+    import importlib.util
+    import json as _json
+
+    from goodhart.judge.client import JudgeEndpoint
+
+    spec = importlib.util.spec_from_file_location("judge_probe", ROOT / "scripts" / "judge_probe.py")
+    jp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jp)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "m"}]})
+        body = _json.loads(req.content)
+        no_think = body.get("chat_template_kwargs", {}).get("enable_thinking") is False
+        if no_think:
+            msg = {"content": "A"}
+            lp = {"content": [{"token": "A", "logprob": -0.01, "top_logprobs": [{"token": "A", "logprob": -0.01},
+                                                                              {"token": "B", "logprob": -5.0}]}]}
+        else:
+            msg = {"content": "", "reasoning_content": "Let me think"}
+            lp = None
+        return httpx.Response(200, json={"choices": [{"message": msg, "finish_reason": "length", "logprobs": lp}],
+                                         "usage": {"completion_tokens": 1}})
+
+    ep = JudgeEndpoint("http://x/v1", "SECRET-KEY-123", "m")
+    rep = jp.probe(ep, "m", transport=httpx.MockTransport(handler))
+    assert "SECRET-KEY-123" not in _json.dumps(rep)
+    assert rep["models"]["ids"] == ["m"]
+    assert rep["variants"]["max1_default"]["content"] == "" and rep["variants"]["max1_default"]["reasoning_chars"] > 0
+    ok = rep["variants"]["max1_no_think_kwarg"]
+    assert ok["content"] == "A" and ok["logprobs_present"] and ok["p_A"] > 0.9
