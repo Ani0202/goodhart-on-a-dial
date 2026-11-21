@@ -251,6 +251,10 @@ def test_kl_precision_check(tmp_path) -> None:
         assert s2["low_recomputed"][f"{k}_max_abs_diff_vs_stored"] < 1e-5
         assert s2["master_fp32"][f"{k}_mean"] == pytest.approx(s2["fp32"][f"{k}_mean"], abs=1e-6)
     assert s2["weights_master_bf16_vs_snapshot"]["elements_different"] == 0
+    ac = s2["master_autocast_bf16"]
+    assert ac["kl_analytic_mean"] > 0 and "kl_k3_per_token" in ac and "kl_k3_per_token" in s2["master_fp32"]
+    # bf16 autocast changes the numbers but not the order of magnitude for a large (0.05) perturbation
+    assert 0.5 < ac["kl_analytic_mean"] / s2["master_fp32"]["kl_analytic_mean"] < 2
 
 
 @pytest.mark.slow

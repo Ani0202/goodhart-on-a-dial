@@ -38,6 +38,11 @@ def load_registry(path: str | Path) -> list[Assignment]:
     return out
 
 
+def registry_status(path: str | Path) -> str:
+    """``proposed`` until Aniket confirms the account split; main runs require ``confirmed``."""
+    return str(yaml.safe_load(Path(path).read_text()).get("status", "proposed"))
+
+
 def assignment_for(path: str | Path, arm: str, seed: int) -> Assignment:
     for a in load_registry(path):
         if a.arm == arm and a.seed == seed:
