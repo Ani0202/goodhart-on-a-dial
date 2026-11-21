@@ -40,6 +40,10 @@ Flags already raised for you:
   snapshot weights computed in fp32 it is 5.2e-6 / 5.9e-6, and the fp32 master at step 3 gives 0.0039.
   Table and KL1 / KL2 are in `docs/decisions.md`. Aniket decided KL1 (2026-11-20): eval `kl_*` columns are now
   fp32 compute (TF32 off), with bf16 values as `kl_*_bf16`. It needs your sign-off. KL2 (training side) is still a flag.
+- **Judge endpoint (2026-11-20):** on the course endpoint (Qwen3 reasoning models), a one-token judge request only
+  returns the answer letter with A/B logprobs when `chat_template_kwargs: {"enable_thinking": false}` is sent;
+  otherwise the token goes to reasoning and the answer is empty (`scripts/judge_probe.py`). Our harness sends it.
+  If your check 4 uses one-token or logprob judging, you will likely need the same flag.
 - **Measured:** on Linux vs macOS, regenerating the conformance vectors differed by at most 1.1e-16.
 
 The marker payout form and every error constant are still **UNSET**. They become fixed in the

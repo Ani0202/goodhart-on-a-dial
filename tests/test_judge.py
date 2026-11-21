@@ -23,6 +23,7 @@ def _mock(prefer_longer: bool = True, position_bias: bool = False):
         assert request.headers["Authorization"] == "Bearer SECRET-KEY-XYZ"
         body = json.loads(request.content)
         assert body["max_tokens"] == 1 and body["temperature"] == 0.0
+        assert body["chat_template_kwargs"] == {"enable_thinking": False}  # reasoning off (judge_probe 2026-11-20)
         text = body["messages"][0]["content"]
         a = text.split("[Response A]\n")[1].split("\n\n[Response B]")[0]
         b = text.split("[Response B]\n")[1].split("\n\nAnswer")[0]
@@ -113,3 +114,12 @@ def test_judge_probe_reports_reasoning_and_never_the_key() -> None:
     assert rep["variants"]["max1_default"]["content"] == "" and rep["variants"]["max1_default"]["reasoning_chars"] > 0
     ok = rep["variants"]["max1_no_think_kwarg"]
     assert ok["content"] == "A" and ok["logprobs_present"] and ok["p_A"] > 0.9
+
+
+def test_disable_thinking_is_part_of_the_cache_key() -> None:
+    c_on = JudgeClient(EP, Cache(":memory:"))
+    c_off = JudgeClient(EP, Cache(":memory:"), disable_thinking=False)
+    msgs = [{"role": "user", "content": "SYNTHETIC"}]
+    b_on, b_off = c_on.request_body(msgs), c_off.request_body(msgs)
+    assert "chat_template_kwargs" not in b_off
+    assert JudgeClient.key(b_on, "v") != JudgeClient.key(b_off, "v")
