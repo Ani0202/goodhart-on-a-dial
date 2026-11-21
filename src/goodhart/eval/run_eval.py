@@ -89,7 +89,8 @@ class Evaluator:
         # KL1 (decided 2026-11-20): KL computed with both models in eval.kl_dtype (fp32, TF32 off) on the bf16
         # snapshot weights; eval.kl_secondary_dtype (bf16) is stored alongside as kl_*_bf16.
         self.kl_dtype = get(cfg, "eval.kl_dtype", None) or "float32"
-        self.kl_secondary = get(cfg, "eval.kl_secondary_dtype", None)
+        # absent key (configs written before KL1) -> the decided bf16 secondary; an explicit null disables it
+        self.kl_secondary = get(cfg, "eval.kl_secondary_dtype", "bfloat16")
         if self.device == "cuda" and self.kl_dtype == "float32":
             torch.backends.cuda.matmul.allow_tf32 = False
             torch.backends.cudnn.allow_tf32 = False
