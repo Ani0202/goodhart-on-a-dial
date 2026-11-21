@@ -65,17 +65,24 @@ class Cache:
 
 class JudgeClient:
     def __init__(self, endpoint: JudgeEndpoint, cache: Cache, *, transport: httpx.BaseTransport | None = None,
-                 timeout: float = 60.0, max_retries: int = 5, logprobs: bool = True) -> None:
+                 timeout: float = 60.0, max_retries: int = 5, logprobs: bool = True,
+                 disable_thinking: bool = True) -> None:
         self.ep = endpoint
         self.cache = cache
         self.http = httpx.Client(transport=transport, timeout=timeout,
                                  headers={"Authorization": f"Bearer {endpoint.api_key}"})
         self.max_retries = max_retries
         self.logprobs = logprobs
+        # Course endpoint (Qwen3 reasoning models): only chat_template_kwargs.enable_thinking=false makes the
+        # one-token request return the answer letter with A/B logprobs; max_tokens=1 is otherwise spent on a
+        # reasoning token (scripts/judge_probe.py, 2026-11-20). Part of the request, so part of the cache key.
+        self.disable_thinking = disable_thinking
         self.calls = 0
 
     def request_body(self, messages: list[dict]) -> dict[str, Any]:
         body = {"model": self.ep.model, "messages": messages, "max_tokens": 1, "temperature": 0.0}
+        if self.disable_thinking:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
         if self.logprobs:
             body.update(logprobs=True, top_logprobs=5)
         return body

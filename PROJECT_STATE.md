@@ -213,6 +213,14 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   `scripts/judge_probe.py`: one SYNTHETIC A/B question under 5 request variants (max_tokens 1; enable_thinking
   false; reasoning_effort none; /no_think; max_tokens 512). It reports status, latency, content, reasoning length,
   usage and A/B logprobs, never the key. Mock-endpoint test. `.env.example` gains `JUDGE_MODEL=qwen3.8-27b`.
+- **2026-11-20** (agent, with Aniket's key in `.env`) **Judge endpoint probe** (qwen3.8-27b; 1 SYNTHETIC question,
+  5 request variants). Only `chat_template_kwargs.enable_thinking=false` returns the answer in the one-token
+  request (content "A", 0 reasoning tokens, p_A 0.957, p_B 0.042, 0.5 s). With max_tokens 1 and the default,
+  `reasoning_effort=none` or `/no_think`, the token is spent on reasoning (empty content); with max_tokens 512
+  the answer comes after 33 reasoning tokens, without A/B logprobs. The judge client now sends
+  `enable_thinking=false` (in the cache key). Live check through the harness: one SYNTHETIC pair, both
+  orders, correct answer chosen in both (p 0.983 / 0.992). The endpoint also lists qwen3.8-27b-r2/-r3 and
+  non-Qwen models (not used).
 
 ## Next steps
 1. Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
@@ -229,7 +237,7 @@ Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
 ## Blockers
 - Main runs are blocked until the prereg is signed and committed.
 - 27B judge endpoint: provided 2026-11-20 by the course (OpenAI-compatible; models qwen3.8-27b and smaller Qwen3,
-  all reasoning models). Credentials go in `.env` only, never in the repo. Request behavior is not probed yet
-  (`scripts/judge_probe.py`): the one-token logprob judge may need reasoning turned off.
+  all reasoning models). Credentials go in `.env` only, never in the repo. Probed 2026-11-20: works with reasoning turned off
+  (`enable_thinking=false`). The judge template (G21) is still a draft for the humans.
 - Poster-session date is unknown (the schedule assumes week 10, ≈ Dec 1–4).
 - Siddharth's Drive quota is unknown; ask before storing runs on his account (≈ 18 GB/run estimated).
