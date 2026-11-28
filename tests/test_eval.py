@@ -90,6 +90,12 @@ def test_evaluate_run_and_reads(tmp_path) -> None:
 
     gs = json.loads((run / "eval" / "gold_scoring.json").read_text())
     assert gs["gold_dtype"] == "float32" and gs["gold_batch_size"] >= 1  # P2: recorded for check (2)
+    import csv as _csv
+
+    with open(run / "eval" / "kl_train_vs_eval.csv") as fh:  # KL2 (a): descriptive comparison
+        kt = list(_csv.DictReader(fh))
+    assert [int(r["step"]) for r in kt] == [1, 2, 3]
+    assert kt[0]["trl_kl_at_next_step"] != "" and kt[-1]["trl_kl_at_next_step"] == ""  # no step 4 in a 3-step run
     p = run / "eval" / "samples_step_00002.jsonl.gz"
     mtime = p.stat().st_mtime_ns
     evaluate_run(run, tmp_path / "base", cfg=cfg)  # resumable: does not regenerate
