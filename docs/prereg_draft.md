@@ -116,7 +116,7 @@ pilot (`docs/decisions.md`). Still open: the Tier 2–3 items (G5, G6, G18, G19)
 | SM2 | vLLM IS mode `token_truncate` (cap 3.0) instead of `sequence_mask` (length-dependent dropping of whole samples) | accepted 2026-11-18; Siddharth to sign | | |
 | SM3 | 200-token cap unchanged; truncated completions kept in the loss (G14); truncation analysed descriptively (E4) | accepted 2026-11-18 | | |
 | KL1 | Eval KL computed in fp32 (TF32 off) on the bf16 snapshots; bf16 values kept as secondary (bf16 floor ≈ 0.15 nats/seq measured 2026-11-20) | decided 2026-11-20 (Aniket); Siddharth to sign | fp32 primary (`kl_*`), bf16 secondary (`kl_*_bf16`) | |
-| KL2 | Training-side TRL KL/β penalty in bf16 autocast likely has the same floor (inference); no change proposed (fixed settings) | flag | | |
+| KL2 | Training-side TRL KL/β penalty under bf16 autocast: measured floor 7.8e-4/token vs 2.8e-5 real (smoke step 3; TRL logged 7.6e-4). Agent leans: no change (fixed settings), disclose, compare TRL `kl` with fp32 eval KL per run | humans to decide | | |
 
 ---
 
