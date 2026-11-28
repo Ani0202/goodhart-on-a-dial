@@ -230,6 +230,11 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   - `kl_check` gains `master_autocast_bf16`: fp32 master vs fp32 base under bf16 autocast, which is how the trainer
     computes TRL's `kl` and the β penalty (accelerate wraps the reference model the same way). Gives a per-token
     k3 comparable to TRL's log, to settle KL2 with a measurement. CPU-tested; not yet run on GPU.
+- **2026-11-28** (Aniket, Colab L4, commit 505259b; agent read `eval/kl_precision_check.json`) **KL2 measured**, smoke
+  step 3, 0.30 h ≈ 0.69 units (ledger). k3 per token, fp32 master vs fp32 base: 2.8e-5. The same under bf16 autocast
+  (training numerics): 7.8e-4. TRL's logged `kl` at smoke step 3 was 7.6e-4. So ≈ 96 % of early training-time KL
+  is bf16 rounding. The re-run on the new fp32 `eval/` also confirms KL1: stored fp32 KL 5.2e-6 / 5.9e-6 at steps
+  2/3; bf16 recompute ≈ 0.152 / 0.154. Options for KL2 are in `docs/decisions.md` (agent leans: no change + disclose).
 
 ## Next steps
 1. Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
