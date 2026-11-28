@@ -235,9 +235,12 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   (training numerics): 7.8e-4. TRL's logged `kl` at smoke step 3 was 7.6e-4. So ≈ 96 % of early training-time KL
   is bf16 rounding. The re-run on the new fp32 `eval/` also confirms KL1: stored fp32 KL 5.2e-6 / 5.9e-6 at steps
   2/3; bf16 recompute ≈ 0.152 / 0.154. Options for KL2 are in `docs/decisions.md` (agent leans: no change + disclose).
+- **2026-11-28** (Aniket) Decided **KL2 = (a)**: no change to fixed settings; disclose. (agent) Added
+  `eval/kl_train_vs_eval.csv`, written by every eval (TRL `kl` at step s+1 vs fp32 eval KL of snapshot s, per
+  token). CPU-tested.
 
 ## Next steps
-1. Humans decide KL2 (`docs/decisions.md`). Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
+1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
    `docs/prereg.md`. Only then main runs: base eval (status main, gives σ_U, G20), gold-only ×6 (KL*, G12 ΔU > 0).
 2. Delete the stale Drive dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` (pre-`_smoke` layout) before
    the main gold_only_rloo seed 0 run; otherwise the identity guard refuses it.

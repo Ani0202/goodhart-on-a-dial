@@ -246,6 +246,9 @@ def evaluate_run(run_dir: str | Path, base_dir: str | Path, *, cfg: dict | None 
         rows = ev.evaluate(run_dir, step, sp, run_id)
         curve.append(curve_row(rows, base_rows, step=step, sig_u=sig, marker=marker, t_count=t_count, t_rate=t_rate))
     write_curve(run_dir, curve)
+    from goodhart.eval.kl_train import write_compare
+
+    write_compare(run_dir, curve)  # KL2 (a): TRL's logged kl vs eval KL, descriptive
     return curve
 
 

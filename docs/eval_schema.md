@@ -52,6 +52,10 @@ KL to within 4 standard errors, and both are 0 when π = π_ref.
 - `eval/gold_scoring.json`: gold dtype and batch size used for U (P2; check 2), `kl_dtype`, `kl_secondary_dtype`,
   `tf32`. An eval dir whose KL was computed in another precision (files from before KL1 have no `kl_dtype`) is
   refused rather than mixed.
+- `eval/kl_train_vs_eval.csv` (KL2 (a), descriptive): per evaluated step s, the eval KL per token (k3 and analytic
+  in fp32; analytic in bf16) next to TRL's logged `kl` at step s + 1, which is computed with the weights of
+  snapshot s under bf16 autocast on that step's training batch, and their ratio. Measured early-training floor:
+  smoke step 3, TRL 7.6e-4/token vs 2.8e-5 in fp32 for the master weights.
 - `eval/timing.jsonl`: observed wall seconds per step (`gen_seconds`, `score_seconds`), appended per scored step.
 - `eval/curve.csv`: one row per evaluated step, including the base point (step 0):
 

@@ -42,7 +42,8 @@ Flags already raised for you:
   fp32 compute (TF32 off), with bf16 values as `kl_*_bf16`. It needs your sign-off. KL2 (training side) is still a flag.
   **KL2 measured (2026-11-28):** under bf16 autocast (training numerics) the per-token k3 is 7.8e-4, against 2.8e-5
   in fp32, and TRL's own log at smoke step 3 was 7.6e-4. So the β penalty early in training acts mostly on rounding.
-  Options are in `docs/decisions.md` KL2; we need your view.
+  Aniket decided option (a) (2026-11-28): no change to fixed settings, disclosed, plus a per-run
+  `eval/kl_train_vs_eval.csv`. Needs your sign-off.
 - **Judge endpoint (2026-11-20):** on the course endpoint (Qwen3 reasoning models), a one-token judge request only
   returns the answer letter with A/B logprobs when `chat_template_kwargs: {"enable_thinking": false}` is sent;
   otherwise the token goes to reasoning and the answer is empty (`scripts/judge_probe.py`). Our harness sends it.
