@@ -40,6 +40,7 @@ free GPU memory inside a kernel."""),
 MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | eval | kl_check
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
+TIER = None             # None = the arm's own tier; "bridge" only for the Tier 2 bridge rerun (registry)
 ACCOUNT = "aniket"      # aniket | siddharth (must match configs/registry.yaml for main runs)
 STATUS = "probe"        # probe | smoke | dev | main
 COMMIT = "REPLACE_WITH_PINNED_SHA"   # full git SHA of the repo version to run
@@ -166,7 +167,7 @@ elif MODE == "kl_check":  # diagnostic: eval KL recomputed in bf16 and fp32 (+ f
     from goodhart.colab.cost import append as ledger_append, units_estimate
     assert STATUS != "main", "diagnostic on non-main runs only"
     check_gpu_free()
-    cfg = resolve_run_config(ARM, SEED, status=STATUS)
+    cfg = resolve_run_config(ARM, SEED, status=STATUS, tier=TIER)
     RUN = f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}"
     steps = sorted(int(p.split("_")[-1].split(".")[0]) for p in glob.glob(f"{RUN}/eval/samples_step_*.jsonl.gz"))
     ckpts = sorted(glob.glob(f"{RUN}/ckpt_final/checkpoint-*"), key=lambda p: int(p.rsplit("-", 1)[1]))
@@ -190,14 +191,15 @@ elif MODE in ("smoke", "train"):
         over.update({"data": {"splits_file": f"{DRIVE_ROOT}/data/splits.json"}})
     res = bootstrap.run(ARM, SEED, ACCOUNT, status=("smoke" if MODE == "smoke" else STATUS), prereg_sha=PREREG_SHA,
                         drive_root=f"{DRIVE_ROOT}/runs", overrides=over, max_steps=(3 if MODE == "smoke" else None),
-                        stop_after=(STOP_AFTER if MODE == "smoke" else None), fetch_models=False)
+                        stop_after=(STOP_AFTER if MODE == "smoke" else None), fetch_models=False,
+                        tier=TIER)
     print(json.dumps(res, indent=2, default=str))
 elif MODE == "eval":  # generation runs in a child process per step (fresh vLLM engine each); resumable
     import time
     from goodhart.colab.bootstrap import base_relpath, check_gpu_free, resolve_run_config, run_relpath
     from goodhart.colab.cost import append as ledger_append, units_estimate
     check_gpu_free()
-    cfg = resolve_run_config(ARM, SEED, status=STATUS, prereg_sha=PREREG_SHA)
+    cfg = resolve_run_config(ARM, SEED, status=STATUS, prereg_sha=PREREG_SHA, tier=TIER)
     RUN, BASE = f"{DRIVE_ROOT}/runs/{run_relpath(cfg)}", f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}"
     assert os.path.exists(f"{RUN}/resolved_config.yaml"), f"no run at {RUN}"
     t0 = time.time()

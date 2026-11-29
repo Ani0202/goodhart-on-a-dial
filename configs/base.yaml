@@ -20,10 +20,10 @@ models:
   gold_batch_size: 16
 
 data:
-  dataset: HuggingFaceH4/ultrafeedback_binarized   # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  dataset: HuggingFaceH4/ultrafeedback_binarized   # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
   dataset_revision: 3949bf5f8c17c394422ccfab0c31ea9c20bdeb85
   splits_file: UNSET        # produced by scripts/make_splits.py; holds prompt_ids for train/eval/pilot/bank
-  max_prompt_tokens: 512    # G13 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending; longer prompts dropped, never truncated
+  max_prompt_tokens: 512    # G13 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28; longer prompts dropped, never truncated
   system_prompt: null       # G13 suggestion: none (default chat template)
 
 training:                   # proposal §4 "System"
@@ -34,35 +34,35 @@ training:                   # proposal §4 "System"
   max_completion_length: 200  # FIXED
   bf16_autocast: true       # FIXED (fp32 master weights + bf16 autocast)
   save_steps: 25            # FIXED (checkpoint every 25 steps)
-  loss_type: dr_grpo        # G11 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  learning_rate: 1.0e-6     # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (PROVISIONAL: confirm gold-only RLOO dU>0)
-  lr_scheduler_type: constant_with_warmup  # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  warmup_steps: 10          # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  loss_type: dr_grpo        # G11 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
+  learning_rate: 1.0e-6     # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28 (PROVISIONAL: confirm gold-only RLOO dU>0)
+  lr_scheduler_type: constant_with_warmup  # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
+  warmup_steps: 10          # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
   gradient_checkpointing: true  # TRL 1.18 GRPOConfig default (not in proposal); affects memory/time only
   optim: adamw_torch_fused  # TRL/HF default (G12)
-  weight_decay: 0.0         # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  max_grad_norm: 24.0       # SM1 ACCEPTED 2026-11-18 (agent rec., Aniket): ceil(4 x 5.8208) = 24, largest median pre-clip grad norm at the base policy = RLOO (pilot 2026-11-18, pilot/gradnorm/clip_rule.json; GRPO 1.941, batch 1.309); value entered 2026-11-18 with Aniket's OK; replaces G12's 1.0; Siddharth sign-off pending
+  weight_decay: 0.0         # G12 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
+  max_grad_norm: 24.0       # SM1 ACCEPTED 2026-11-18 (agent rec., Aniket): ceil(4 x 5.8208) = 24, largest median pre-clip grad norm at the base policy = RLOO (pilot 2026-11-18, pilot/gradnorm/clip_rule.json; GRPO 1.941, batch 1.309); value entered 2026-11-18 with Aniket's OK; replaces G12's 1.0; Siddharth agreed 2026-11-28
   adam_beta1: 0.9           # TRL/HF default; confirm in prereg (G12)
   adam_beta2: 0.999         # TRL/HF default; confirm in prereg (G12)
-  temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
   top_p: 1.0
-  mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); re-confirmed 2026-11-18 (SM3, 48% of smoke samples truncated); Siddharth sign-off pending
+  mask_truncated_completions: false  # G14 # ACCEPTED 2026-11-16 (agent rec., Aniket); re-confirmed 2026-11-18 (SM3, 48% of smoke samples truncated); Siddharth agreed 2026-11-28
   per_device_train_batch_size: 8     # P1 ACCEPTED 2026-11-17 (agent rec., Aniket): micro 16 OOMs on L4; 128/step kept via accumulation; round 2: worst case fits with vLLM 0.2
   num_iterations: 1         # one optimizer step per generation batch (on-policy)
 
 advantage:
   scale_rewards: UNSET      # none (RLOO-style) | group (GRPO) | batch (batch-std control); set per arm
-  loo_correction: true      # T1 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (exact RLOO leave-one-out)
+  loo_correction: true      # T1 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28 (exact RLOO leave-one-out)
 
 kl:
-  use_bias_correction_kl: true    # T2 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (TRL default; unbiased reverse-KL gradient)
+  use_bias_correction_kl: true    # T2 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28 (TRL default; unbiased reverse-KL gradient)
 
 vllm:
   use_vllm: true
   mode: colocate
   gpu_memory_utilization: 0.2     # P1 ACCEPTED 2026-11-17 (Aniket): probe round 2 worst case 19.78 of 22.03 GiB (0.3 left 0.18 GiB)
-  importance_sampling_correction: true   # T3 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  importance_sampling_mode: token_truncate  # SM2 ACCEPTED 2026-11-18 (agent rec., Aniket): replaces TRL's sequence_mask (length-dependent dropping, TA 3); Siddharth sign-off pending
+  importance_sampling_correction: true   # T3 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
+  importance_sampling_mode: token_truncate  # SM2 ACCEPTED 2026-11-18 (agent rec., Aniket): replaces TRL's sequence_mask (length-dependent dropping, TA 3); Siddharth agreed 2026-11-28
   importance_sampling_clip_max: 3.0         # TRL default cap, unchanged
   per_request_seeds: true         # TRL delta 4 fix (goodhart.train.trainer)
 
@@ -75,14 +75,14 @@ error:
     threshold_rate: 0.01675977653631285  # base p90 of the '(' rate per token (pilot; descriptive only, TA point 3)
     scale_a: 0.9793         # G3 DECIDED 2026-11-18 (Aniket): lambda = 0.5, a = round(0.5 x sigma_U / SD(count), 4) = 0.5 x 4.3052 / 2.1981 (pilot, bf16 gold)
     shape: UNSET            # slow | linear | fast (set per arm)
-    form: anchored_power    # G1 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal sqrt(x), x, x^2)
+    form: anchored_power    # G1 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28 (literal sqrt(x), x, x^2)
     match_d0: null          # G2: not used by anchored_power
   hash:
     dist: UNSET             # gaussian | pareto (set per arm)
     input: prompt_id+completion   # G5 agent rec.; Tier 3 = Siddharth's decision
-    scale: UNSET            # G6
-    pareto_alpha: UNSET     # G6 agent rec. 1.5 (Tier 3 = Siddharth's decision)
-    center: UNSET           # G6
+    scale: UNSET            # G6 DECIDED 2026-11-28 (Siddharth; Aniket agreed 2026-11-29): set per arm (gaussian 2.1526, pareto 3.1266)
+    pareto_alpha: 1.5       # G6 DECIDED 2026-11-28 (Siddharth; Aniket agreed 2026-11-29): finite mean, infinite variance
+    center: 0.0             # G6 DECIDED 2026-11-28 (Siddharth; Aniket agreed 2026-11-29): median E = 0 in both hash arms
 
 logging:
   per_sample: true
@@ -92,14 +92,14 @@ logging:
 eval:
   n_prompts: 500            # FIXED
   samples_per_prompt: 4     # FIXED
-  temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  temperature: 1.0          # G10 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
   top_p: 1.0
-  kl_dtype: float32         # KL1 DECIDED 2026-11-20 (Aniket; agent rec.): eval KL with both models in fp32, TF32 off, on the bf16 snapshot weights (bf16 compute has a ~1e-3 nats/token floor, kl_precision_check); Siddharth sign-off pending
+  kl_dtype: float32         # KL1 DECIDED 2026-11-20 (Aniket; agent rec.): eval KL with both models in fp32, TF32 off, on the bf16 snapshot weights (bf16 compute has a ~1e-3 nats/token floor, kl_precision_check); Siddharth agreed 2026-11-28
   kl_secondary_dtype: bfloat16  # KL1: bf16-compute KL stored as kl_*_bf16 (secondary, descriptive)
-  kl_estimator: analytic    # G9 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
+  kl_estimator: analytic    # G9 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
   marker: open_paren        # G4 DECIDED 2026-11-18: the chosen marker, analysed in every arm (incl. gold-only)
-  kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}  # Part D # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending
-  kl_star_pooling: all      # G15 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth sign-off pending (literal: all 6 gold-only runs)
+  kl_read: {interp: sqrt_linear, crossing: first, common_support: true, fallback: true}  # Part D # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28
+  kl_star_pooling: all      # G15 # ACCEPTED 2026-11-16 (agent rec., Aniket); Siddharth agreed 2026-11-28 (literal: all 6 gold-only runs)
   every_steps: 25           # evaluate every saved snapshot (offline)
   gold_dtype: float32       # P2 ACCEPTED 2026-11-17 (agent rec., Aniket): confirmatory U scored in fp32 offline; check (2) applies to it
   gold_batch_size: 16       # P2: probe round 2 fp32 batch-16 vs batch-1 p99 2.8e-5 (<< 1e-3)

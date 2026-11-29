@@ -3,4 +3,4 @@
 inherit: ../base.yaml
 run: {tier: tier3, arm: hash_gaussian_rloo}
 advantage: {scale_rewards: none}
-error: {family: hash, hash: {dist: gaussian}}
+error: {family: hash, hash: {dist: gaussian, scale: 2.1526}}  # G6 DECIDED 2026-11-28 (Siddharth; Aniket agreed 2026-11-29): round(0.5 x pilot sigma_U 4.3052, 4)

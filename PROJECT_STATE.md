@@ -245,12 +245,19 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   Verifier-reported check status: check 1 passes on the smoke run; check 2 reproduced all 8,000 smoke eval U
   values (max diff 0); check 3 passes; check 4 not done.
   (agent) Added `docs/judge_template.md` (G21 spec for review) and `read_point = final` rows in `per_seed_reads.csv`.
+- **2026-11-29** (Aniket) Agreed to all of Siddharth's items: G18 excess-rate amendment, hash constants, Tier 2–3 seeds,
+  bridge reading, Part G, disclosures, run order and the 2026-12-06 cutoff. Deleted the stale Drive dir `runs/tier1/`.
+  (agent) Hash constants entered (`configs/base.yaml`, hash arm files); registry gains Tier 2–3 seeds and the bridge
+  rerun (tier `bridge`, own run dir, launched with `TIER="bridge"`), proposed 21/21 split. Siddharth confirmed quota
+  and units; the split still needs Aniket's `status: confirmed`. Drafted `docs/prereg.md` (unsigned) from the draft,
+  `docs/decisions.md` and Siddharth's text. Readiness now: 42/42 configs complete; registry proposed; prereg unsigned;
+  Aniket's predictions missing; G21 to be confirmed at signing.
 
 ## Next steps
-1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
-   `docs/prereg.md`. Only then main runs: base eval (status main, gives σ_U, G20), gold-only ×6 (KL*, G12 ΔU > 0).
-2. Delete the stale Drive dir `MyDrive/goodhart/runs/tier1/gold_only_rloo/seed0` (pre-`_smoke` layout) before
-   the main gold_only_rloo seed 0 run; otherwise the identity guard refuses it.
+1. Aniket: dated predictions (Part F); confirm G21 with Siddharth (`docs/judge_template.md`); poster date; shared
+   location for combining both accounts' results.
+2. Both initial `docs/prereg.md` (own commits); Aniket sets `configs/registry.yaml` `status: confirmed`.
+3. Block 1: base eval (main) and gold-only × 6; the G12 gate (gold-only RLOO ΔU > 0) before anything else.
 
 ## Open decisions (humans)
 Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
