@@ -297,7 +297,7 @@ def test_main_readiness_report() -> None:
     assert len(rep["runs"]) == 42 and all(not r["unset"] and not r["fixed_deviations"] for r in rep["runs"])
     assert {r["run_id"] for r in rep["runs"]} >= {"bridge/marker_fast_rloo/seed0", "tier3/hash_pareto_rloo/seed2"}
     assert rep["registry_status"] == "confirmed" and rep["decisions_pending_siddharth"] == []
-    assert rep["prereg_signed_file"] is False  # docs/prereg.md exists but has no initials yet
+    assert rep["prereg_signed_file"] is True  # signed by both members 2026-11-28 (PREREG_SHA 917cfec)
     assert "Main-run readiness" in mr.to_markdown(rep)
 
 
