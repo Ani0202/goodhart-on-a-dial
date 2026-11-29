@@ -272,6 +272,10 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   `MyDrive/goodhart/runs/base/eval/` (gen 211.9 s, score 300.7 s; 0.15 h ≈ 0.35 units). Read by the agent: 2,000 rows (500 × 4);
   U mean −5.3481, **σ_U = 4.4819 (G20)**; truncated 58.9 %; mean 143.4 tokens; `(` count > 3 on 6.70 %; gold fp32, KL fp32
   (+ bf16 secondary), TF32 off. To be shared with Siddharth and copied unchanged; Verifier runs check 2 on it.
+- **2026-11-28 (Chicago)** (Aniket, Colab L4, COMMIT 92f4470) First main training launch failed at validation, before any
+  training (nothing written): `colab.units_per_hour.A100` UNSET. Cost rates are bookkeeping, so `relevant_unset` now skips
+  them. The readiness report had wrongly excluded only this key; a new test runs `validate_for_status` and builds the
+  trainer args, the dial options and the error function for all 42 registry runs at status main.
 
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
