@@ -110,6 +110,9 @@ def test_evaluate_run_and_reads(tmp_path) -> None:
     assert kstars["all"] == pytest.approx(c[-1]["kl_analytic_mean"])
     prim = [r for r in rows if r["read_point"] == "KL*" and r["value_column"] == "dU_sigma"]
     assert {r["run_id"] for r in prim} == {"g", "m"} and all(r["status"] in ("ok", "non_reaching") for r in prim)
+    fin = [r for r in rows if r["read_point"] == "final" and r["value_column"] == "dU_sigma"]
+    assert {r["run_id"] for r in fin} == {"g", "m"}
+    assert all(r["crossing_step_lo"] == 3 and r["value"] == pytest.approx(c[-1]["dU_sigma"]) for r in fin)
     out = write_table(rows, tmp_path / "per_seed_reads.SYNTHETIC.csv")
     assert out.read_text().startswith("run_id,")
 
