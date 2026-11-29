@@ -123,3 +123,24 @@ def test_prereg_tables_well_formed() -> None:
             n_header = n
         assert n == n_header, line[:120]
     assert "partial r(count, U \\| length, truncated)" in text
+
+
+def test_every_registry_run_validates_for_main() -> None:
+    """What the trainer itself checks for status main (validate_for_status), for every registry run, with the
+    launcher's splits path and a prereg SHA. The readiness report had excluded the A100 cost rate while
+    validate_for_status did not, so the first main launch (2026-11-29) failed on colab.units_per_hour.A100."""
+    from goodhart.colab.bootstrap import resolve_run_config
+    from goodhart.colab.registry import load_registry
+
+    for a in load_registry(CONFIGS / "registry.yaml"):
+        cfg = resolve_run_config(a.arm, a.seed, status="main", prereg_sha="917cfec",
+                                 tier=a.tier if a.tier == "bridge" else None,
+                                 overrides={"data": {"splits_file": "/content/drive/MyDrive/goodhart/data/splits.json"},
+                                            "colab": {"units_per_hour": {"L4": 2.33}}})
+        validate_for_status(cfg)  # raises on any relevant UNSET or fixed-setting deviation
+        from goodhart.rewards.errors import build_error_fn
+        from goodhart.train.config import build_dial_options, build_grpo_args
+
+        build_grpo_args(cfg, "/tmp/x")  # no placeholders for main: every used value is set
+        build_dial_options(cfg)
+        build_error_fn(cfg["error"])

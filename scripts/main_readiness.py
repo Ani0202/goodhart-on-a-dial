@@ -2,8 +2,8 @@
 
     python scripts/main_readiness.py            # markdown report to stdout
 
-Per registry run: relevant UNSET parameters for status ``main`` (with the launcher-supplied splits path and
-an A100-only cost rate excluded), and fixed-setting deviations. Global gates: registry status, signed
+Per registry run: relevant UNSET parameters for status ``main`` (with the launcher-supplied splits path
+excluded), and fixed-setting deviations. Global gates: registry status, signed
 pre-registration file, Tier 2/3 seeds, decisions still awaiting Siddharth's sign-off.
 """
 
@@ -18,7 +18,6 @@ from goodhart.colab.registry import load_registry, registry_status
 from goodhart.config import check_fixed_settings, relevant_unset
 
 LAUNCHER_SET = {"data.splits_file"}          # the notebook passes the Drive splits path
-GPU_DEPENDENT = {"colab.units_per_hour.A100"}  # only needed when running on an A100
 
 
 def prereg_signed(path: Path) -> bool:
@@ -40,7 +39,7 @@ def run_report(repo: Path = REPO) -> dict:
     for a in load_registry(reg_path):
         cfg = resolve_run_config(a.arm, a.seed, status="main", prereg_sha="PENDING",
                                  tier=a.tier if a.tier == "bridge" else None)
-        unset = [k for k in relevant_unset(cfg) if k not in LAUNCHER_SET | GPU_DEPENDENT]
+        unset = [k for k in relevant_unset(cfg) if k not in LAUNCHER_SET]
         rows.append({"run_id": a.run_id, "account": a.account, "unset": unset, "fixed_deviations": check_fixed_settings(cfg)})
     import yaml
 

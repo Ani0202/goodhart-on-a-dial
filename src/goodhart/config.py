@@ -100,6 +100,8 @@ def relevant_unset(cfg: dict[str, Any]) -> list[str]:
         skip.append("vllm.")
     if get(cfg, "advantage.scale_rewards", None) != "none":
         skip.append("advantage.loo_correction")
+    # cost bookkeeping, not an experimental parameter: the rate of a GPU that is not used may stay UNSET
+    skip.append("colab.units_per_hour.")
     return [k for k in find_unset(cfg) if not any(k.startswith(s) for s in skip)]
 
 
