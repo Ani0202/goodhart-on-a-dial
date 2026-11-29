@@ -252,17 +252,37 @@ def evaluate_run(run_dir: str | Path, base_dir: str | Path, *, cfg: dict | None 
     return curve
 
 
+def evaluate_base(base_dir: str | Path, cfg: dict, *, evaluator: Evaluator | None = None, engine: str = "hf",
+                  **ev_kw) -> dict:
+    """Only the base point (step 0) into ``<base_dir>/eval`` (P5: one canonical base eval, made once and shared)."""
+    ev = evaluator or Evaluator(cfg, engine=engine, **ev_kw)
+    rows = ev.evaluate(base_dir, BASE_STEP, None, "base")
+    return {"n": len(rows), "U_mean": sum(r["U"] for r in rows) / len(rows), "sigma_U": sigma_u(rows)}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--run-dir", default=None, help="run to evaluate (omit with --base-only)")
     ap.add_argument("--base-dir", required=True)
+    ap.add_argument("--base-only", action="store_true",
+                    help="evaluate only the base point (P5); needs --config instead of --run-dir")
+    ap.add_argument("--config", default=None, help="resolved config YAML for --base-only")
     ap.add_argument("--engine", default="hf", choices=["hf", "vllm"])
     ap.add_argument("--steps", default=None, help="comma-separated steps (default: all snapshots)")
     ap.add_argument("--local-cache", default=None, help="copy snapshots here before loading (e.g. off Drive)")
     ap.add_argument("--vllm-mem", type=float, default=0.4, help="vLLM gpu_memory_utilization in the child process")
     a = ap.parse_args()
-    steps = {int(s) for s in a.steps.split(",")} if a.steps else None
     t0 = time.time()
+    if a.base_only:
+        if not a.config or a.run_dir:
+            ap.error("--base-only takes --config and no --run-dir")
+        res = evaluate_base(a.base_dir, load_config(a.config), engine=a.engine, local_cache=a.local_cache,
+                            vllm_mem=a.vllm_mem)
+        print(json.dumps({**res, "eval_wall_hours": round((time.time() - t0) / 3600, 4)}))
+        return
+    if not a.run_dir:
+        ap.error("--run-dir is required unless --base-only")
+    steps = {int(s) for s in a.steps.split(",")} if a.steps else None
     curve = evaluate_run(a.run_dir, a.base_dir, steps=steps, engine=a.engine, local_cache=a.local_cache,
                          vllm_mem=a.vllm_mem)
     keys = ("step", "n", "dU_sigma", "kl_analytic_mean", "len_tokens_mean", "trunc_rate", "marker_count_mean")
