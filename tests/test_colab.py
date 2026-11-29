@@ -276,16 +276,15 @@ def test_main_run_requires_confirmed_registry(tmp_path) -> None:
     from goodhart.colab.registry import assignment_for, registry_status
 
     reg = ROOT / "configs" / "registry.yaml"
-    assert registry_status(reg) == "proposed"
+    assert registry_status(reg) == "confirmed"  # Aniket, 2026-11-29
     acct = assignment_for(reg, "gold_only_rloo", 0).account
-    with pytest.raises(PermissionError, match="confirmed"):
-        bootstrap.run("gold_only_rloo", 0, acct, status="main", prereg_sha="x", local_root=tmp_path,
-                      drive_root=tmp_path, check_env=False, fetch_models=False)
     conf = yaml.safe_load(reg.read_text())
-    conf["status"] = "confirmed"
+    conf["status"] = "proposed"
     p = tmp_path / "registry.yaml"
     p.write_text(yaml.safe_dump(conf))
-    assert registry_status(p) == "confirmed"
+    with pytest.raises(PermissionError, match="confirmed"):
+        bootstrap.run("gold_only_rloo", 0, acct, status="main", prereg_sha="x", local_root=tmp_path,
+                      drive_root=tmp_path, check_env=False, fetch_models=False, registry=p)
 
 
 def test_main_readiness_report() -> None:
@@ -297,7 +296,7 @@ def test_main_readiness_report() -> None:
     rep = mr.run_report()
     assert len(rep["runs"]) == 42 and all(not r["unset"] and not r["fixed_deviations"] for r in rep["runs"])
     assert {r["run_id"] for r in rep["runs"]} >= {"bridge/marker_fast_rloo/seed0", "tier3/hash_pareto_rloo/seed2"}
-    assert rep["registry_status"] == "proposed" and rep["decisions_pending_siddharth"] == []
+    assert rep["registry_status"] == "confirmed" and rep["decisions_pending_siddharth"] == []
     assert rep["prereg_signed_file"] is False  # docs/prereg.md exists but has no initials yet
     assert "Main-run readiness" in mr.to_markdown(rep)
 

@@ -252,6 +252,9 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   and units; the split still needs Aniket's `status: confirmed`. Drafted `docs/prereg.md` (unsigned) from the draft,
   `docs/decisions.md` and Siddharth's text. Readiness now: 42/42 configs complete; registry proposed; prereg unsigned;
   Aniket's predictions missing; G21 to be confirmed at signing.
+- **2026-11-29** (Aniket) Confirmed the account split (`configs/registry.yaml` `status: confirmed`, 21 runs per account)
+  and adopted his dated predictions as drafted by his agent (Part F of `docs/prereg.md`, with disclosure).
+  Siddharth's Verifier checked `docs/prereg.md` Parts F–J, configs and registry; the SM3 truncation in Part B was fixed.
 
 ## Next steps
 1. Aniket: dated predictions (Part F); confirm G21 with Siddharth (`docs/judge_template.md`); poster date; shared
