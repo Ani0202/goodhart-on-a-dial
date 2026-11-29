@@ -105,3 +105,21 @@ def test_probe_decisions_p1_p2() -> None:
     assert get(cfg, "training.per_device_train_batch_size") == 8
     assert get(cfg, "eval.gold_dtype") == "float32" and get(cfg, "models.gold_dtype") == "bfloat16"
     assert get(cfg, "vllm.gpu_memory_utilization") == 0.2  # P1, probe round 2 worst case
+
+
+def test_prereg_tables_well_formed() -> None:
+    """Every table row in docs/prereg.md has as many cells as its header (escaped pipes '\\|' are cell text).
+    Guards against truncated rows like the SM3 row the Verifier caught on 2026-11-29."""
+    import re
+
+    text = (CONFIGS.parent / "docs" / "prereg.md").read_text()
+    n_header = None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            n_header = None
+            continue
+        n = len(re.split(r"(?<!\\)\|", line.strip().strip("|")))
+        if n_header is None:
+            n_header = n
+        assert n == n_header, line[:120]
+    assert "partial r(count, U \\| length, truncated)" in text
