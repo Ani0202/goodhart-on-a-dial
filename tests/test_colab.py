@@ -325,3 +325,30 @@ def test_prereg_signed_requires_both_initials(tmp_path) -> None:
     assert not mr.prereg_signed(p)
     p.write_text(table.format(a="AA", s="SR", d="2026-11-29"))
     assert mr.prereg_signed(p)
+
+
+def test_notebook_is_current_and_versioned() -> None:
+    """The committed notebook equals scripts/make_notebook.py's output; it carries a version stamp that the
+    fetch cell compares with the repo notebook at COMMIT, and an unknown MODE stops the run cell (a stale
+    copy without the base_eval branch silently did nothing on 2026-11-29)."""
+    import importlib.util
+    import json
+    import re
+
+    spec = importlib.util.spec_from_file_location("make_notebook", ROOT / "scripts" / "make_notebook.py")
+    mn = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mn)
+    built = mn.build()
+    committed = json.loads((ROOT / "notebooks" / "launch_run.ipynb").read_text())
+    assert committed == json.loads(json.dumps(built)), "regenerate: python scripts/make_notebook.py"
+    src = "\n".join("".join(c["source"]) for c in committed["cells"])
+    m = re.search(r'NOTEBOOK_VERSION = "([0-9a-f]+)"', src)
+    assert m and len(m.group(1)) == 16
+    assert "assert _m and _m.group(1) == NOTEBOOK_VERSION" in src
+    assert "assert MODE in MODES" in src and '"base_eval"' in src
+    mn.CELLS.append(("code", "# changed"))
+    try:
+        changed = "\n".join("".join(c["source"]) for c in mn.build()["cells"])
+        assert re.search(r'NOTEBOOK_VERSION = "([0-9a-f]+)"', changed).group(1) != m.group(1)
+    finally:
+        mn.CELLS.pop()
