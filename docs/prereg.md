@@ -374,5 +374,5 @@ this fixed order, and a fixed cutoff decides what is reported, so no cut can dep
 
 | Member | Initials | Date | Commit SHA of `docs/prereg.md` (filled in after the signing commit) |
 |---|---|---|---|
-| Aniket Agrawal | | | |
+| Aniket Agrawal | AA | 2026-11-28 | |
 | Siddharth Raj | SR | 2026-11-28 | |
