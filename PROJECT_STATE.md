@@ -255,6 +255,9 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 - **2026-11-29** (Aniket) Confirmed the account split (`configs/registry.yaml` `status: confirmed`, 21 runs per account)
   and adopted his dated predictions as drafted by his agent (Part F of `docs/prereg.md`, with disclosure).
   Siddharth's Verifier checked `docs/prereg.md` Parts F–J, configs and registry; the SM3 truncation in Part B was fixed.
+- **2026-11-29** (Aniket) Decided G21 (draft-v1 + Siddharth's rules a–c), P4 (Modal for Siddharth's runs, Colab fallback
+  if Modal tests have not passed by 2026-12-01; launcher is the Verifier's, outside this repo) and P5 (one canonical
+  base eval from Aniket's Colab account, copied to Siddharth's storage). `docs/prereg.md` text final for signing.
 
 ## Next steps
 1. Aniket: dated predictions (Part F); confirm G21 with Siddharth (`docs/judge_template.md`); poster date; shared
