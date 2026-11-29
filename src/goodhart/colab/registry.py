@@ -43,11 +43,16 @@ def registry_status(path: str | Path) -> str:
     return str(yaml.safe_load(Path(path).read_text()).get("status", "proposed"))
 
 
-def assignment_for(path: str | Path, arm: str, seed: int) -> Assignment:
+BRIDGE = "bridge"
+
+
+def assignment_for(path: str | Path, arm: str, seed: int, tier: str | None = None) -> Assignment:
+    """The assignment of (arm, seed); ``tier`` selects e.g. the ``bridge`` rerun, which repeats a Tier 1
+    (arm, seed) on the other account. Without ``tier`` the bridge entry is never returned."""
     for a in load_registry(path):
-        if a.arm == arm and a.seed == seed:
+        if a.arm == arm and a.seed == seed and (a.tier == tier if tier else a.tier != BRIDGE):
             return a
-    raise KeyError(f"({arm}, seed {seed}) is not in the registry")
+    raise KeyError(f"({arm}, seed {seed}{', tier ' + tier if tier else ''}) is not in the registry")
 
 
 def runs_for_account(path: str | Path, account: str) -> list[Assignment]:

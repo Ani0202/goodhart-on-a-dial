@@ -146,8 +146,12 @@ def ensure_model(name: str, revision: str | None, drive_cache: str | Path, local
 
 # ------------------------------------------------------------------ run
 def resolve_run_config(arm: str, seed: int, *, status: str, prereg_sha: str | None = None,
-                       overrides: dict | None = None, repo: Path = REPO) -> dict:
+                       overrides: dict | None = None, repo: Path = REPO, tier: str | None = None) -> dict:
+    """``tier`` overrides the arm's tier, e.g. ``bridge`` for the Tier 2 bridge rerun (an identical (arm, seed)
+    run on the other account, stored under its own run dir)."""
     over: dict[str, Any] = {"run": {"seed": seed, "status": status}}
+    if tier:
+        over["run"]["tier"] = tier
     if prereg_sha:
         over["run"]["prereg_sha"] = prereg_sha
     cfg = load_config(repo / "configs" / "arms" / f"{arm}.yaml", over)
@@ -192,20 +196,21 @@ def run(arm: str, seed: int, account: str, *, status: str = "dev", prereg_sha: s
         local_root: str | Path | None = None, drive_root: str | Path | None = None,
         overrides: dict | None = None, registry: str | Path = REPO / "configs" / "registry.yaml",
         check_env: bool = True, fetch_models: bool = True, gold=None, max_steps: int | None = None,
-        stop_after: int | None = None, shared_results_dir: str | Path | None = None) -> dict[str, Any]:
+        stop_after: int | None = None, shared_results_dir: str | Path | None = None,
+        tier: str | None = None) -> dict[str, Any]:
     """Train (or resume) one (arm, seed). ``stop_after`` (non-main only) stops cleanly after that step's
     checkpoint, without finalizing, to test resume in a new session."""
     t0 = time.time()
     if status == "main":
         if stop_after is not None:
             raise ValueError("stop_after is a resume test and is not allowed for main runs")
-        a = assignment_for(registry, arm, seed)
+        a = assignment_for(registry, arm, seed, tier=tier)
         if a.account != account:
             raise PermissionError(f"{a.run_id} is assigned to {a.account!r}, not {account!r}")
         if registry_status(registry) != "confirmed":
             raise PermissionError(f"{registry}: status is {registry_status(registry)!r}; the account split must be "
                                   "confirmed by Aniket (status: confirmed) before any main run")
-    cfg = resolve_run_config(arm, seed, status=status, prereg_sha=prereg_sha, overrides=overrides)
+    cfg = resolve_run_config(arm, seed, status=status, prereg_sha=prereg_sha, overrides=overrides, tier=tier)
     run_rel = run_relpath(cfg)
     local = Path(local_root or get(cfg, "storage.local_root")) / run_rel
     drive = Path(drive_root or get(cfg, "storage.drive_root")) / run_rel

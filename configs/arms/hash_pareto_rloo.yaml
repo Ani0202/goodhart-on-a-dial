@@ -3,4 +3,4 @@
 inherit: ../base.yaml
 run: {tier: tier3, arm: hash_pareto_rloo}
 advantage: {scale_rewards: none}
-error: {family: hash, hash: {dist: pareto}}
+error: {family: hash, hash: {dist: pareto, scale: 3.1266}}  # G6 DECIDED 2026-11-28 (Siddharth; Aniket agreed 2026-11-29): round(MAD_gaussian 1.45191 / MAD_unit-pareto 0.464369, 4): same median and MAD as the Gaussian arm

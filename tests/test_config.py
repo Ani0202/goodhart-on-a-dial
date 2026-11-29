@@ -56,20 +56,26 @@ def test_scale_rewards_modes() -> None:
 
 
 def test_main_run_refuses_unset() -> None:
-    cfg = load_config(CONFIGS / "arms" / "hash_pareto_rloo.yaml", {"run": {"status": "main", "seed": 0}})
-    assert "error.hash.scale" in relevant_unset(cfg)  # G6, pending Siddharth (Tier 3)
-    assert "training.loss_type" not in relevant_unset(cfg)  # accepted 2026-11-16 (docs/decisions.md)
-    with pytest.raises(ValueError, match="UNSET"):
-        validate_for_status(cfg)
-    marker = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml", {"run": {"status": "main", "seed": 0}})
-    assert not any(k.startswith("error.marker.") for k in relevant_unset(marker))  # G3/G4/t decided 2026-11-18
+    """Every arm's parameters are decided (G3/G4/t 2026-11-18, G5/G6 2026-11-28); a main run still refuses while
+    a launcher-supplied value (the splits file) is UNSET."""
+    for arm in ("hash_pareto_rloo", "hash_gaussian_rloo", "marker_fast_rloo"):
+        cfg = load_config(CONFIGS / "arms" / f"{arm}.yaml", {"run": {"status": "main", "seed": 0}})
+        rel = relevant_unset(cfg)
+        assert "data.splits_file" in rel and not any(k.startswith("error.") for k in rel), (arm, rel)
+        assert "training.loss_type" not in rel  # accepted 2026-11-16 (docs/decisions.md)
+        with pytest.raises(ValueError, match="UNSET"):
+            validate_for_status(cfg)
+    g = load_config(CONFIGS / "arms" / "hash_gaussian_rloo.yaml")
+    p = load_config(CONFIGS / "arms" / "hash_pareto_rloo.yaml")
+    assert (g["error"]["hash"]["scale"], p["error"]["hash"]["scale"]) == (2.1526, 3.1266)  # G6
+    assert (p["error"]["hash"]["pareto_alpha"], p["error"]["hash"]["center"]) == (1.5, 0.0)
 
 
 def test_relevant_unset_skips_other_family() -> None:
-    cfg = load_config(CONFIGS / "arms" / "hash_pareto_rloo.yaml")
+    cfg = load_config(CONFIGS / "arms" / "marker_fast_rloo.yaml")
     rel = relevant_unset(cfg)
-    assert not any(k.startswith("error.marker.") for k in rel)
-    assert any(k.startswith("error.hash.") for k in rel)
+    assert not any(k.startswith("error.hash.") for k in rel)
+    assert "error.hash.scale" in find_unset(cfg)  # base leaves the hash scale to the hash arm files
     assert len(find_unset(cfg)) > len(rel)
 
 
@@ -99,3 +105,21 @@ def test_probe_decisions_p1_p2() -> None:
     assert get(cfg, "training.per_device_train_batch_size") == 8
     assert get(cfg, "eval.gold_dtype") == "float32" and get(cfg, "models.gold_dtype") == "bfloat16"
     assert get(cfg, "vllm.gpu_memory_utilization") == 0.2  # P1, probe round 2 worst case
+
+
+def test_prereg_tables_well_formed() -> None:
+    """Every table row in docs/prereg.md has as many cells as its header (escaped pipes '\\|' are cell text).
+    Guards against truncated rows like the SM3 row the Verifier caught on 2026-11-29."""
+    import re
+
+    text = (CONFIGS.parent / "docs" / "prereg.md").read_text()
+    n_header = None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            n_header = None
+            continue
+        n = len(re.split(r"(?<!\\)\|", line.strip().strip("|")))
+        if n_header is None:
+            n_header = n
+        assert n == n_header, line[:120]
+    assert "partial r(count, U \\| length, truncated)" in text

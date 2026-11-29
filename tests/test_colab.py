@@ -295,7 +295,34 @@ def test_main_readiness_report() -> None:
     mr = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mr)
     rep = mr.run_report()
-    tier1 = [r for r in rep["runs"] if r["run_id"].startswith("tier1/")]
-    assert len(tier1) == 29 and all(not r["unset"] and not r["fixed_deviations"] for r in tier1)
-    assert rep["registry_status"] == "proposed" and "KL1" in rep["decisions_pending_siddharth"]
+    assert len(rep["runs"]) == 42 and all(not r["unset"] and not r["fixed_deviations"] for r in rep["runs"])
+    assert {r["run_id"] for r in rep["runs"]} >= {"bridge/marker_fast_rloo/seed0", "tier3/hash_pareto_rloo/seed2"}
+    assert rep["registry_status"] == "proposed" and rep["decisions_pending_siddharth"] == []
+    assert rep["prereg_signed_file"] is False  # docs/prereg.md exists but has no initials yet
     assert "Main-run readiness" in mr.to_markdown(rep)
+
+
+def test_bridge_rerun_has_its_own_run_dir_and_account() -> None:
+    from goodhart.colab.registry import assignment_for
+
+    reg = ROOT / "configs" / "registry.yaml"
+    t1, br = assignment_for(reg, "marker_fast_rloo", 0), assignment_for(reg, "marker_fast_rloo", 0, tier="bridge")
+    assert t1.tier == "tier1" and br.tier == "bridge" and t1.account != br.account
+    cfg = bootstrap.resolve_run_config("marker_fast_rloo", 0, status="main", prereg_sha="x", tier="bridge")
+    assert str(bootstrap.run_relpath(cfg)) == "bridge/marker_fast_rloo/seed0"
+    base = bootstrap.resolve_run_config("marker_fast_rloo", 0, status="main", prereg_sha="x")
+    assert {k: v for k, v in cfg.items() if k != "run"} == {k: v for k, v in base.items() if k != "run"}
+
+
+def test_prereg_signed_requires_both_initials(tmp_path) -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("main_readiness", ROOT / "scripts" / "main_readiness.py")
+    mr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mr)
+    p = tmp_path / "prereg.md"
+    table = "## Sign-off\n\n| Member | Initials | Date | SHA |\n|---|---|---|---|\n| Aniket Agrawal | {a} | {d} | |\n| Siddharth Raj | {s} | {d} | |\n"
+    p.write_text(table.format(a="AA", s="", d="2026-11-29"))
+    assert not mr.prereg_signed(p)
+    p.write_text(table.format(a="AA", s="SR", d="2026-11-29"))
+    assert mr.prereg_signed(p)

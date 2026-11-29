@@ -21,11 +21,25 @@ LAUNCHER_SET = {"data.splits_file"}          # the notebook passes the Drive spl
 GPU_DEPENDENT = {"colab.units_per_hour.A100"}  # only needed when running on an A100
 
 
+def prereg_signed(path: Path) -> bool:
+    """True only if the file exists and both rows of its "## Sign-off" table carry initials and a date."""
+    if not path.exists():
+        return False
+    text = path.read_text()
+    if "## Sign-off" not in text:
+        return False
+    rows = [line for line in text.split("## Sign-off", 1)[1].splitlines() if line.startswith("| ")
+            and ("Aniket" in line or "Siddharth" in line)]
+    cells = [[c.strip() for c in r.strip("|").split("|")] for r in rows]
+    return len(cells) >= 2 and all(len(c) >= 3 and c[1] and c[2] for c in cells)
+
+
 def run_report(repo: Path = REPO) -> dict:
     reg_path = repo / "configs" / "registry.yaml"
     rows = []
     for a in load_registry(reg_path):
-        cfg = resolve_run_config(a.arm, a.seed, status="main", prereg_sha="PENDING")
+        cfg = resolve_run_config(a.arm, a.seed, status="main", prereg_sha="PENDING",
+                                 tier=a.tier if a.tier == "bridge" else None)
         unset = [k for k in relevant_unset(cfg) if k not in LAUNCHER_SET | GPU_DEPENDENT]
         rows.append({"run_id": a.run_id, "account": a.account, "unset": unset, "fixed_deviations": check_fixed_settings(cfg)})
     import yaml
@@ -43,7 +57,7 @@ def run_report(repo: Path = REPO) -> dict:
         if m and pat.search(line):
             pending.add(m.group(1))
     pending_ids = sorted(pending, key=lambda x: (re.sub(r"\d", "", x), int(re.sub(r"\D", "", x))))
-    return {"registry_status": registry_status(reg_path), "prereg_signed_file": (repo / "docs" / "prereg.md").exists(),
+    return {"registry_status": registry_status(reg_path), "prereg_signed_file": prereg_signed(repo / "docs" / "prereg.md"),
             "runs": rows, "arms_without_seeds": empty_tiers, "decisions_pending_siddharth": pending_ids}
 
 
@@ -51,7 +65,7 @@ def to_markdown(rep: dict) -> str:
     ok = [r for r in rep["runs"] if not r["unset"] and not r["fixed_deviations"]]
     out = ["# Main-run readiness", "",
            f"- registry status: **{rep['registry_status']}** (main runs need `confirmed`)",
-           f"- `docs/prereg.md` (signed): **{'present' if rep['prereg_signed_file'] else 'missing'}**",
+           f"- `docs/prereg.md` signed by both members: **{'yes' if rep['prereg_signed_file'] else 'no'}**",
            f"- registry runs whose config is complete for `main`: **{len(ok)} / {len(rep['runs'])}**",
            f"- arms with no seeds assigned yet: {', '.join(rep['arms_without_seeds']) or 'none'}",
            f"- decisions awaiting Siddharth's sign-off (decisions.md, base.yaml): {', '.join(rep['decisions_pending_siddharth']) or 'none'}",
