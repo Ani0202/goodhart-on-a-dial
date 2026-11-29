@@ -276,6 +276,20 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   training (nothing written): `colab.units_per_hour.A100` UNSET. Cost rates are bookkeeping, so `relevant_unset` now skips
   them. The readiness report had wrongly excluded only this key; a new test runs `validate_for_status` and builds the
   trainer args, the dial options and the error function for all 42 registry runs at status main.
+- **2026-11-29** **Block 1 (main runs, COMMIT 0edf1ef, PREREG_SHA 917cfec, canonical base eval σ_U = 4.4819).**
+  Descriptive per-run values at step 300 (ΔU in σ_U / fp32 analytic KL nats/seq / length-adjusted ΔU):
+  | run | account, platform | ΔU | KL | ΔU len-adj |
+  |---|---|---|---|---|
+  | gold_only_rloo s0 | aniket, Colab L4 | +0.640 | 7.99 | +0.500 |
+  | gold_only_rloo s1 | siddharth, Modal L4 | +0.593 | 6.63 | +0.462 |
+  | gold_only_rloo s2 | aniket, Colab L4 | +0.619 | 7.33 | +0.455 |
+  | gold_only_grpo s0 | siddharth, Modal L4 | +0.465 | 3.02 | +0.370 |
+  | gold_only_grpo s2 | siddharth, Modal L4 | +0.453 | 2.77 | +0.371 |
+  | gold_only_grpo s1 | aniket, Colab L4 | (training) | | |
+  ΔU > 0 at every snapshot in all five. Verifier (as reported): check 1 PASS on Siddharth's three runs; check 2 PASS
+  (max diff 0) on the canonical base eval and gold_only_rloo s0. Shared results: `MyDrive/goodhart/shared_results/`.
+  **G12 gate (gold-only RLOO ΔU > 0): PASSED, by Aniket and Siddharth (both 2026-11-29).** Block 2 launched:
+  Siddharth's marker_fast_rloo s0, s2 and marker_slow_rloo s1 on Modal; Aniket's block-2 runs on Colab.
 
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
