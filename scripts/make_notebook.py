@@ -51,6 +51,7 @@ PREREG_SHA = None       # commit SHA of the signed docs/prereg.md (main runs onl
 UNITS_PER_HOUR = None   # read from the Colab UI for this GPU, e.g. 1.94 for L4 (used for estimates)
 STOP_AFTER = None       # smoke resume test only: stop cleanly after this step (e.g. 2), then re-run in a new runtime
 DRIVE_ROOT = "/content/drive/MyDrive/goodhart"
+NOTEBOOK_VERSION = "__NOTEBOOK_VERSION__"  # do not edit: must match the repo notebook at COMMIT
 """),
     (PY, "!nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv"),
     (PY, """from google.colab import drive
@@ -71,7 +72,15 @@ subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "remote", "set-url",
 del tok, url
 head = subprocess.run(["git", "-C", "/content/goodhart-on-a-dial", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 assert head == COMMIT, (head, COMMIT)
-print("repo at", head)"""),
+print("repo at", head)
+import json as _json, re as _re
+_repo_nb = "".join("".join(c["source"]) for c in _json.load(open("/content/goodhart-on-a-dial/notebooks/launch_run.ipynb"))["cells"])
+_m = _re.search(r'NOTEBOOK_VERSION = "([0-9a-f]+)"', _repo_nb)
+assert _m and _m.group(1) == NOTEBOOK_VERSION, (
+    f"this notebook copy (version {NOTEBOOK_VERSION}) differs from the repo notebook at COMMIT "
+    f"({_m.group(1) if _m else 'unversioned'}): File -> Upload notebook, choose notebooks/launch_run.ipynb at COMMIT, "
+    "set the parameters again and Run all")
+print("notebook version OK", NOTEBOOK_VERSION)"""),
     (PY, """%cd /content/goodhart-on-a-dial
 import sys
 LOCK = f"requirements/colab-py{sys.version_info.major}{sys.version_info.minor}.lock"
@@ -110,6 +119,8 @@ for name, rev in REVS.items():
     print(name, ensure_model(name, rev, f"{DRIVE_ROOT}/models", "/content/goodhart_runs/_models"))"""),
     (PY, """# --- run ---
 import json, subprocess, sys
+MODES = ("probe", "probe_diag", "smoke", "pilot", "bank", "train", "base_eval", "eval", "kl_check")
+assert MODE in MODES, f"unknown MODE {MODE!r}; this notebook supports {MODES}"
 if MODE == "probe":
     cmd = [sys.executable, "scripts/probe.py", "--out", f"{DRIVE_ROOT}/probe/probe_report.json", "--steps", "10"]
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
@@ -251,7 +262,11 @@ def build() -> dict:
             c.update(execution_count=None, outputs=[])
         return c
 
-    return {"cells": [cell(k, s) for k, s in CELLS], "metadata": {
+    import hashlib
+
+    version = hashlib.sha256("\n".join(src for _, src in CELLS).encode()).hexdigest()[:16]
+    cells = [(k, src.replace("__NOTEBOOK_VERSION__", version)) for k, src in CELLS]
+    return {"cells": [cell(k, s) for k, s in cells], "metadata": {
         "accelerator": "GPU", "colab": {"gpuType": "L4", "provenance": []},
         "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}},
         "nbformat": 4, "nbformat_minor": 0}

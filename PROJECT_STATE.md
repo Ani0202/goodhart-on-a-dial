@@ -263,6 +263,11 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   917cfec69b91e1ecc586608dc10b59c6809fbe91.** Modal smoke part 1 passed on Siddharth's account (reported by the Verifier).
   (agent) Added `MODE="base_eval"` / `run_eval --base-only` for the P5 canonical base eval (no pre-registered setting
   changes).
+- **2026-11-28 (Chicago)** (Aniket, Colab L4) First `MODE="base_eval"` attempt did nothing: the Colab notebook copy predated
+  the base_eval mode (PR #42), so the run cell matched no branch; nothing was written. (agent) Notebook guard: a version
+  stamp checked against the repo notebook at COMMIT, and an unknown MODE stops the run cell. The Verifier reported the
+  Modal smoke/resume/already_complete tests PASSED; eval FAILED on a FlashInfer JIT (no CUDA toolkit in the image),
+  being fixed on a CUDA-devel image, with a full re-test before any Modal main run (P4).
 
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
