@@ -323,3 +323,29 @@ def test_kl_secondary_defaults_to_bf16_for_pre_kl1_configs() -> None:
     assert (ev.kl_dtype, ev.kl_secondary) == ("float32", "bfloat16")
     cfg["eval"]["kl_secondary_dtype"] = None
     assert Evaluator(cfg, engine="hf").kl_secondary is None
+
+
+@pytest.mark.slow
+def test_base_only_eval(tmp_path) -> None:
+    """P5: --base-only writes only the base point (step 0), from a resolved config (no run dir needed); the
+    subsequent run eval reuses it unchanged."""
+    import subprocess
+    import sys
+
+    import yaml
+
+    from goodhart.eval.pipeline import samples_path
+
+    cfg = smoke_cfg()
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg))
+    base = tmp_path / "base"
+    out = subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--base-only", "--config", str(cfg_path),
+                          "--base-dir", str(base)], capture_output=True, text=True, check=True).stdout
+    p = samples_path(base, 0)
+    assert p.exists() and '"n": 8' in out and "sigma_U" in out
+    mtime = p.stat().st_mtime_ns
+    run = tmp_path / "run"
+    train(cfg, run)
+    evaluate_run(run, base, cfg=cfg)
+    assert p.stat().st_mtime_ns == mtime  # reused, never regenerated

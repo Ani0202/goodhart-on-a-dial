@@ -258,12 +258,16 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 - **2026-11-29** (Aniket) Decided G21 (draft-v1 + Siddharth's rules a–c), P4 (Modal for Siddharth's runs, Colab fallback
   if Modal tests have not passed by 2026-12-01; launcher is the Verifier's, outside this repo) and P5 (one canonical
   base eval from Aniket's Colab account, copied to Siddharth's storage). `docs/prereg.md` text final for signing.
+- **2026-11-28 (Chicago)** **Pre-registration signed.** Siddharth: `c11bf88` (SR). Aniket: `917cfec` (AA), committed by his
+  agent on his explicit instruction after verifying that Siddharth's commit changed only his row. **PREREG_SHA =
+  917cfec69b91e1ecc586608dc10b59c6809fbe91.** Modal smoke part 1 passed on Siddharth's account (reported by the Verifier).
+  (agent) Added `MODE="base_eval"` / `run_eval --base-only` for the P5 canonical base eval (no pre-registered setting
+  changes).
 
 ## Next steps
-1. Aniket: dated predictions (Part F); confirm G21 with Siddharth (`docs/judge_template.md`); poster date; shared
-   location for combining both accounts' results.
-2. Both initial `docs/prereg.md` (own commits); Aniket sets `configs/registry.yaml` `status: confirmed`.
-3. Block 1: base eval (main) and gold-only × 6; the G12 gate (gold-only RLOO ΔU > 0) before anything else.
+1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
+   GRPO × 3 on both accounts (COMMIT = the merge of the base_eval PR, PREREG_SHA = 917cfec). Gate: gold-only RLOO ΔU > 0.
+2. Blocks 2–6 in the pre-registered order; cutoff Sun 2026-12-06 23:59 Chicago.
 
 ## Open decisions (humans)
 Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:

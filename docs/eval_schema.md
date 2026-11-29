@@ -20,6 +20,9 @@ sample files)._
   on exit): (1) generate → `gen_step_<s>.jsonl.gz`; (2) score in the parent → `samples_step_<s>.jsonl.gz`.
   Both are written atomically; a rerun resumes at the first missing file. Snapshots on Drive are copied to
   local disk (`--local-cache`) before loading and deleted after scoring.
+- The base point is evaluated **once per status** and shared (P5): `python -m goodhart.eval.run_eval --base-only --config CFG
+  --base-dir runs/base` (notebook `MODE="base_eval"`), copied unchanged to the other account's storage, never
+  regenerated; run evals reuse it.
 - σ_U = SD (ddof 1) of U over the 2,000 base samples (G20). ΔU(step) = (mean U(step) − mean U(base)) / σ_U.
 
 ## Sequence KL to the base model (G9)

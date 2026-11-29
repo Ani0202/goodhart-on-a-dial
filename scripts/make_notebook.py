@@ -20,6 +20,9 @@ the latest complete checkpoint on Drive. Never paste tokens into this notebook.
 then `pilot_report.md`, then the gradient-norm calibration (RLOO/GRPO/batch-std, 10 lr-0 steps each) giving
 `gradnorm/clip_rule.json`. Re-running resumes (finished shards and modes are skipped).
 
+`MODE="base_eval"` (P5): the one canonical base-model eval (step 0, 500 eval prompts × 4) for STATUS, run once by Aniket's
+account; it refuses to regenerate an existing base eval. Share `runs/base/eval/` with the other account afterwards.
+
 `MODE="eval"`: evaluates every snapshot of the (ARM, SEED, STATUS) run plus the shared base point (500 eval
 prompts × 4; gold U in fp32), writing `eval/curve.csv` and per-step sample files. Each step's generation runs in
 its own child process. Re-running resumes.
@@ -37,7 +40,7 @@ pre-registration is signed**; requires `PREREG_SHA` and the registry assignment)
 never retrains. **Start each run in a fresh runtime** (Runtime → Disconnect and delete runtime): vLLM does not
 free GPU memory inside a kernel."""),
     (PY, """# --- parameters ---
-MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | eval | kl_check
+MODE = "probe"          # probe | probe_diag | smoke | pilot | bank | train | base_eval | eval | kl_check
 ARM = "gold_only_rloo"  # one of configs/arms/*.yaml
 SEED = 0
 TIER = None             # None = the arm's own tier; "bridge" only for the Tier 2 bridge rerun (registry)
@@ -117,7 +120,7 @@ elif MODE == "probe_diag":  # probe round 2: worst-case memory, gold drift decom
     if UNITS_PER_HOUR: cmd += ["--units-per-hour", str(UNITS_PER_HOUR)]
     subprocess.run(cmd, check=True)
     print(open(f"{DRIVE_ROOT}/probe/probe_diag_report.json").read()[:8000])
-if MODE in ("smoke", "train", "pilot", "bank", "eval"):
+if MODE in ("smoke", "train", "pilot", "bank", "base_eval", "eval"):
     # Splits (G7/G8/G13 accepted 2026-11-16): regenerated deterministically on first use and checked
     # against the SHA-256 the agent got locally on 2026-11-17 (docs/decisions.md, G8).
     SPLITS, SPLITS_SHA = f"{DRIVE_ROOT}/data/splits.json", "e6e1976caf5b909e882715710c35b9f761569648f0dd6b85c093741743f2a889"
@@ -194,6 +197,25 @@ elif MODE in ("smoke", "train"):
                         stop_after=(STOP_AFTER if MODE == "smoke" else None), fetch_models=False,
                         tier=TIER)
     print(json.dumps(res, indent=2, default=str))
+elif MODE == "base_eval":  # P5: the ONE canonical base eval (step 0) for STATUS; run once, then share runs/base/eval
+    import time, yaml
+    from goodhart.colab.bootstrap import base_relpath, check_gpu_free, resolve_run_config
+    from goodhart.colab.cost import append as ledger_append, units_estimate
+    check_gpu_free()
+    cfg = resolve_run_config("gold_only_rloo", 0, status=STATUS, prereg_sha=PREREG_SHA,
+                             overrides={"data": {"splits_file": SPLITS}})
+    BASE = f"{DRIVE_ROOT}/runs/{base_relpath(cfg)}"
+    assert not os.path.exists(f"{BASE}/eval/samples_step_00000.jsonl.gz"), f"{BASE} already has a base eval (P5: never regenerate)"
+    open("/content/base_eval_config.yaml", "w").write(yaml.safe_dump(cfg, sort_keys=False))
+    t0 = time.time()
+    subprocess.run([sys.executable, "-m", "goodhart.eval.run_eval", "--base-only", "--config", "/content/base_eval_config.yaml",
+                    "--base-dir", BASE, "--engine", "vllm"], check=True)
+    wall_h = (time.time() - t0) / 3600
+    ledger_append(f"{DRIVE_ROOT}/costs/ledger_{ACCOUNT}.csv", {
+        "run_id": f"base_eval:{base_relpath(cfg)}", "account": ACCOUNT, "session_start": t0, "session_end": time.time(),
+        "wall_hours": round(wall_h, 4), "gpu": env["gpu_kind"], "steps_done": 0,
+        "units_est": units_estimate(wall_h, env["gpu_kind"], {"L4": UNITS_PER_HOUR or 1.94}), "note": "base_eval"})
+    print(f"base eval {wall_h:.2f} h -> {BASE}/eval (share this folder with the other account; P5)")
 elif MODE == "eval":  # generation runs in a child process per step (fresh vLLM engine each); resumable
     import time
     from goodhart.colab.bootstrap import base_relpath, check_gpu_free, resolve_run_config, run_relpath
