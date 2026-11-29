@@ -71,6 +71,20 @@ def build_reads(runs: dict[str, dict], curves: dict[str, list[dict]], gold_only_
                             "value_at_max_kl": rd.value_at_max_kl, "step_at_max_kl": rd.step_at_max_kl,
                             "kl_common": rr["kl_common"], "comparison_set": set_name,
                         })
+                    # final-step read (H3 sensitivity; Verifier request 2026-11-29): the value at the last
+                    # evaluated step (normally 300), no interpolation
+                    sr = series[rid]
+                    j = max(range(len(sr["step"])), key=lambda i: sr["step"][i])
+                    out.append({
+                        "run_id": rid, **{k: meta[k] for k in ("tier", "arm", "adv_mode", "seed")},
+                        "kl_estimator": kl_estimator, "kl_star": target, "kl_star_pooling": key,
+                        "interp": None, "crossing": None, "read_point": "final", "target_kl": sr["kl"][j],
+                        "value_column": col, "value": sr["v"][j], "status": "ok", "n_crossings": None,
+                        "irregular_crossing": None, "crossing_step_lo": sr["step"][j], "crossing_step_hi": sr["step"][j],
+                        "max_kl": rr["primary"].max_kl, "value_at_max_kl": rr["primary"].value_at_max_kl,
+                        "step_at_max_kl": rr["primary"].step_at_max_kl, "kl_common": rr["kl_common"],
+                        "comparison_set": set_name,
+                    })
     return out, kstars
 
 

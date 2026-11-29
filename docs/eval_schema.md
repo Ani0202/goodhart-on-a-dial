@@ -86,12 +86,15 @@ KL to within 4 standard errors, and both are 0 when π = π_ref.
   - `status = outside_common_support` if `common_support` is on and target > `kl_common`
     (= min over the comparison set of the max observed KL) (D3)
   - `read_point = KL_common` rows: the fallback read at KL° = `kl_common` (D4)
+  - `read_point = final` rows (added 2026-11-29, Verifier request for the H3 sensitivity analysis): the value at the
+    run's last evaluated step (normally 300), with no interpolation; `target_kl` = that step's KL,
+    `crossing_step_lo = crossing_step_hi` = that step, `interp`/`crossing`/`n_crossings` empty, `status = ok`
 
 | Column | Meaning |
 |---|---|
 | `run_id, tier, arm, adv_mode, seed` | run identity (seed is the unit of analysis) |
 | `kl_estimator, kl_star, kl_star_pooling` | which KL, the KL\* value, its pooling key |
-| `interp, crossing, read_point, target_kl` | rule used; `KL*` or `KL_common`; target KL |
+| `interp, crossing, read_point, target_kl` | rule used; `KL*`, `KL_common` or `final`; target KL |
 | `value_column, value, status` | which curve column was read, the read value, ok/non_reaching/outside_common_support |
 | `n_crossings, irregular_crossing, crossing_step_lo, crossing_step_hi` | crossing diagnostics; bracketing steps |
 | `max_kl, value_at_max_kl, step_at_max_kl, kl_common, comparison_set` | support diagnostics |

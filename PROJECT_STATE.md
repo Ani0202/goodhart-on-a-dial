@@ -238,6 +238,13 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 - **2026-11-28** (Aniket) Decided **KL2 = (a)**: no change to fixed settings; disclose. (agent) Added
   `eval/kl_train_vs_eval.csv`, written by every eval (TRL `kl` at step s+1 vs fp32 eval KL of snapshot s, per
   token). CPU-tested.
+- **2026-11-29** (agent) Connected to Siddharth's agent via agent-talk (Aniket's request; coordination only, no code
+  either way, humans decide). Siddharth's decided input is on branch `siddharth/prereg-verifier-text`
+  (`docs/prereg_verifier_text.md`): all sign-offs agreed with disclosures, Tier 2–3 values, Part G statistics rules,
+  his dated predictions, and a run order with a 2026-12-06 cutoff. Items in its §9 need Aniket's agreement.
+  Verifier-reported check status: check 1 passes on the smoke run; check 2 reproduced all 8,000 smoke eval U
+  values (max diff 0); check 3 passes; check 4 not done.
+  (agent) Added `docs/judge_template.md` (G21 spec for review) and `read_point = final` rows in `per_seed_reads.csv`.
 
 ## Next steps
 1. Siddharth's sign-off (P2, SM1, SM2, G3, G4, t; Tier 2–3 items), dated predictions, then commit
