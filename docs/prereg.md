@@ -225,9 +225,13 @@ Choose one **primary** rule; others may be listed as sensitivity analyses.
 Disclosure: these values were proposed by Siddharth's Claude agent on 2026-11-21, before any main
 run existed, and adopted by Siddharth on 2026-11-28 without change.
 
+Disclosure (Aniket): drafted by Aniket's Claude agent on 2026-11-29, before any main run existed, and adopted by
+Aniket on 2026-11-29 without change. The draft was written after Siddharth's predictions were already in this
+document, so it is not independent of them.
+
 | Member | Date | H1 gap (σ_U) | H2 shrinkage (%) | H3 | Notes |
 |---|---|---|---|---|---|
-| Aniket Agrawal | | | | | |
+| Aniket Agrawal | 2026-11-29 | +0.25 (verdict: Supported 40 %, neither 30 %, inconclusive by manipulation check 15 %, Refuted 15 %) | GRPO 55 %; batch-std 10 % (verdict: Supported, conditional on a positive RLOO gap) | Supported through the ΔU clause (Pareto ≈ 0.2 σ_U lower than Gaussian); excess duplicate rate < 5 % | The main risk is the learning rate: if 1e-6 × 300 steps moves gold-only RLOO too little, KL\* is small, all gaps shrink toward the noise floor, and H1/H2 become inconclusive or not applicable |
 | Siddharth Raj | 2026-11-28 | +0.15 (verdict: neither; 25 % chance Supported, 15 % Refuted, 20 % inconclusive by manipulation check) | GRPO 60 %; batch-std 15 % (verdict: Supported if the RLOO gap is positive) | Supported through the ΔU clause (Pareto 0.15 σ_U lower); excess duplicate rate below 5 % | Learning rate 1e-6 for 300 steps may move the policy too little for any arm to reach the marker tail; then H1 is inconclusive and H2 not applicable |
 
 ---

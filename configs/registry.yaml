@@ -2,9 +2,8 @@
 # Grid counts are from the proposal (§4 budget table). status: proposed until Aniket confirms.
 # ASSUMPTION (flag for humans): "gold-only x 6" = gold_only_rloo x 3 + gold_only_grpo x 3.
 # Tier 2/3 seeds 0,1,2 and the bridge rerun: decided by Siddharth 2026-11-28, agreed by Aniket 2026-11-29.
-# Account split below is a PROPOSAL (21 runs per account), not a decision; Siddharth confirmed quota/units 2026-11-29.
-# Aniket sets status: confirmed to allow main runs.
-status: proposed
+# Account split below: confirmed by Aniket 2026-11-29 (21 runs per account); Siddharth confirmed quota/units 2026-11-29.
+status: confirmed   # confirmed by Aniket 2026-11-29 (21 runs per account; Siddharth confirmed quota and units)
 accounts: [aniket, siddharth]
 runs:
   - {tier: tier1, arm: gold_only_rloo,     seeds: [0, 1, 2],       account: [aniket, siddharth, aniket]}
