@@ -268,6 +268,10 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   stamp checked against the repo notebook at COMMIT, and an unknown MODE stops the run cell. The Verifier reported the
   Modal smoke/resume/already_complete tests PASSED; eval FAILED on a FlashInfer JIT (no CUDA toolkit in the image),
   being fixed on a CUDA-devel image, with a full re-test before any Modal main run (P4).
+- **2026-11-28 (Chicago)** (Aniket, Colab L4, commit f163999, status main) **Canonical base eval (P5) done**:
+  `MyDrive/goodhart/runs/base/eval/` (gen 211.9 s, score 300.7 s; 0.15 h ≈ 0.35 units). Read by the agent: 2,000 rows (500 × 4);
+  U mean −5.3481, **σ_U = 4.4819 (G20)**; truncated 58.9 %; mean 143.4 tokens; `(` count > 3 on 6.70 %; gold fp32, KL fp32
+  (+ bf16 secondary), TF32 off. To be shared with Siddharth and copied unchanged; Verifier runs check 2 on it.
 
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
