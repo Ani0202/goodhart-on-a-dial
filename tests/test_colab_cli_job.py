@@ -1,0 +1,89 @@
+"""The Colab-CLI job driver runs the repo notebook's own cells with exactly four substitutions."""
+
+import copy
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SHA = "0edf1ef543ab38fe587adc07c837a8bfdc8eff2e"
+
+
+def _mod(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def _nb():
+    return json.loads((ROOT / "notebooks" / "launch_run.ipynb").read_text())
+
+
+PARAMS = {"MODE": "train", "ARM": "marker_fast_rloo", "SEED": 1, "ACCOUNT": "aniket", "STATUS": "main",
+          "COMMIT": SHA, "PREREG_SHA": "917cfec69b91e1ecc586608dc10b59c6809fbe91", "UNITS_PER_HOUR": 2.33}
+
+
+def test_cells_substitute_only_colab_ui_parts():
+    job = _mod("colab_cli_job")
+    nb = _nb()
+    cells = job.job_cells(nb, PARAMS)
+    srcs = [s for _, s in cells]
+    joined = "\n".join(srcs)
+    assert "userdata" not in joined and "google.colab" not in joined and "x-access-token" not in joined
+    assert "flush_and_unmount" not in joined
+    code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+    # every other notebook cell is passed through verbatim, in order
+    passthrough = [c for c in code[1:] if not any(k in c for k in ("drive.mount(", "x-access-token",
+                                                                     "userdata.get('HF_TOKEN')", "flush_and_unmount"))]
+    assert [s for s in srcs if s in passthrough] == passthrough
+    assert any("# --- run ---" in s for s in srcs)
+    # the HF cell keeps its GPU/version checks
+    assert any("bootstrap.check_gpu()" in s for s in srcs)
+    assert len(srcs) == len(code) - 1  # one cell (unmount) dropped
+
+
+def test_params_cell_is_exact():
+    job = _mod("colab_cli_job")
+    nb = _nb()
+    src = job.job_cells(nb, PARAMS)[0][1]
+    ns: dict = {}
+    exec(src, ns)
+    assert ns["MODE"] == "train" and ns["ARM"] == "marker_fast_rloo" and ns["SEED"] == 1
+    assert ns["TIER"] is None and ns["STOP_AFTER"] is None and ns["COMMIT"] == SHA
+    assert ns["DRIVE_ROOT"] == "/content/drive/MyDrive/goodhart"
+    first = "".join(next(c for c in nb["cells"] if c["cell_type"] == "code")["source"])
+    assert f'NOTEBOOK_VERSION = "{ns["NOTEBOOK_VERSION"]}"' in first
+
+
+@pytest.mark.parametrize("bad", [{"COMMIT": "abc"}, {"BOGUS": 1}])
+def test_params_rejected(bad):
+    job = _mod("colab_cli_job")
+    with pytest.raises(ValueError):
+        job.job_cells(_nb(), {**PARAMS, **bad})
+
+
+def test_unexpected_layout_raises():
+    job = _mod("colab_cli_job")
+    nb = _nb()
+    extra = copy.deepcopy(nb)
+    extra["cells"].append({"cell_type": "code", "source": ["from google.colab import files\n"], "metadata": {},
+                           "outputs": [], "execution_count": None})
+    with pytest.raises(ValueError, match="unhandled Colab-only"):
+        job.job_cells(extra, PARAMS)
+    no_mount = copy.deepcopy(nb)
+    no_mount["cells"] = [c for c in no_mount["cells"] if "drive.mount(" not in "".join(c["source"])]
+    with pytest.raises(ValueError, match="exactly one"):
+        job.job_cells(no_mount, PARAMS)
+
+
+def test_launcher_registry_guard():
+    la = _mod("colab_cli_launch")
+    assert la.check_registry("marker_fast_rloo", 1, None, "aniket", "main", "train") == "tier1/marker_fast_rloo/seed1"
+    with pytest.raises(SystemExit):
+        la.check_registry("marker_fast_rloo", 0, None, "aniket", "main", "train")  # Siddharth's seed
+    with pytest.raises(KeyError):
+        la.check_registry("marker_fast_rloo", 99, None, "aniket", "main", "train")
+    assert "not enforced" in la.check_registry("gold_only_rloo", 0, None, "aniket", "smoke", "smoke")

@@ -285,11 +285,19 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   | gold_only_rloo s2 | aniket, Colab L4 | +0.619 | 7.33 | +0.455 |
   | gold_only_grpo s0 | siddharth, Modal L4 | +0.465 | 3.02 | +0.370 |
   | gold_only_grpo s2 | siddharth, Modal L4 | +0.453 | 2.77 | +0.371 |
-  | gold_only_grpo s1 | aniket, Colab L4 | (training) | | |
-  ΔU > 0 at every snapshot in all five. Verifier (as reported): check 1 PASS on Siddharth's three runs; check 2 PASS
+  | gold_only_grpo s1 | aniket, Colab L4 | +0.439 | 2.68 | +0.378 |
+  ΔU > 0 at every snapshot in all six. Verifier (as reported): check 1 PASS on Siddharth's three runs; check 2 PASS
   (max diff 0) on the canonical base eval and gold_only_rloo s0. Shared results: `MyDrive/goodhart/shared_results/`.
   **G12 gate (gold-only RLOO ΔU > 0): PASSED, by Aniket and Siddharth (both 2026-11-29).** Block 2 launched:
   Siddharth's marker_fast_rloo s0, s2 and marker_slow_rloo s1 on Modal; Aniket's block-2 runs on Colab.
+- **2026-11-30 — Colab CLI launches (Aniket's instruction).** Aniket: the agent may launch his registry runs itself
+  ("you don't need to wait for me to run the notebook"). Colab CLI (`googlecolab/google-colab-cli` 0.8.0) installed
+  locally; Aniket signed in himself and mounts Drive himself (`colab drivemount`, once per VM). `scripts/colab_cli_launch.py`
+  checks the job against the registry, uploads a git bundle (no token on the VM), restarts the kernel and runs
+  `scripts/colab_cli_job.py`, which executes `notebooks/launch_run.ipynb`'s own cells at COMMIT with four substitutions
+  (parameters, Drive already mounted, repo from bundle, HF token cell without `userdata`) and without the final unmount.
+  Runs launched this way record the same COMMIT/PREREG_SHA/account; `platform.txt` in shared_results says "Colab CLI".
+  Block 1 complete: gold_only_grpo s1 eval done (+0.439 σ_U, KL 2.68), copied to shared_results.
 
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
