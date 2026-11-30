@@ -99,7 +99,32 @@ def job_cells(nb: dict, params: dict) -> list[tuple[str, str]]:
     return out
 
 
+STATUS_DIR = "/content/colab_cli_job_status"
+
+
+def write_status(job_id: str, status: str, **extra) -> None:
+    """VM-side marker the launcher polls when its websocket to the kernel drops (the kernel keeps running)."""
+    import time
+
+    os.makedirs(STATUS_DIR, exist_ok=True)
+    path = os.path.join(STATUS_DIR, f"{job_id}.json")
+    with open(path + ".tmp", "w") as f:
+        json.dump({"job_id": job_id, "status": status, "time": time.time(), **extra}, f)
+    os.replace(path + ".tmp", path)
+
+
 def main() -> None:  # runs inside the remote IPython kernel
+    job_id = os.environ.get("GOODHART_JOB_ID", "unnamed")
+    write_status(job_id, "running")
+    try:
+        _run_job()
+    except BaseException as e:
+        write_status(job_id, "error", error=repr(e)[:2000])
+        raise
+    write_status(job_id, "done")
+
+
+def _run_job() -> None:
     import subprocess
 
     params = json.loads(os.environ["GOODHART_PARAMS"])
