@@ -1,0 +1,117 @@
+"""Launch one launch-notebook job on a Colab CLI session from this machine (Aniket's account).
+
+    python scripts/colab_cli_launch.py --session goodhart --mode train --arm marker_fast_rloo --seed 1 \
+        --status main --commit <40-hex> --prereg-sha <40-hex> --units-per-hour 2.33
+
+Steps: check the job against configs/registry.yaml (main runs: the row must exist, belong to --account,
+and the registry must be ``confirmed``) -> ``git bundle`` of this repo (must contain --commit) -> upload to
+``/content/goodhart.bundle`` -> ``colab restart-kernel`` (vLLM never frees GPU memory inside a kernel, so
+every job starts in a fresh kernel; the VM and its Drive mount stay) -> ``colab exec -f
+scripts/colab_cli_job.py --timeout 0`` with the parameters as JSON. Output is tee'd to
+``--log-dir/<timestamp>_<mode>_<arm>_seed<k>.log``. Exit status 0 only if the job printed its DONE line.
+
+Prerequisites (human, once): ``colab`` signed in; the session exists (``colab new -s goodhart --gpu L4``)
+and Drive is mounted on it (``colab drivemount -s goodhart``). No credential is sent to the VM.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "src"))
+
+COLAB = os.environ.get("COLAB_CLI", str(Path.home() / ".venvs" / "colab-cli" / "bin" / "colab"))
+DONE = "[colab_cli_job] DONE"
+MODES = ("probe", "probe_diag", "smoke", "pilot", "bank", "train", "base_eval", "eval", "kl_check")
+
+
+def check_registry(arm: str, seed: int, tier: str | None, account: str, status: str, mode: str) -> str:
+    from goodhart.colab.registry import assignment_for, registry_status
+
+    reg = REPO / "configs" / "registry.yaml"
+    if status != "main" or mode not in ("train", "eval", "kl_check"):
+        return "not a main run: registry not enforced"
+    if registry_status(reg) != "confirmed":
+        raise SystemExit("registry is not confirmed: no main runs")
+    a = assignment_for(reg, arm, seed, tier=tier)
+    if a.account != account:
+        raise SystemExit(f"{a.run_id} belongs to {a.account!r}, not {account!r}")
+    return a.run_id
+
+
+def make_bundle(commit: str, out: Path) -> None:
+    subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{commit}^{{commit}}"], check=True)
+    subprocess.run(["git", "-C", str(REPO), "bundle", "create", "-q", str(out), "--all"], check=True)
+    subprocess.run(["git", "bundle", "verify", "-q", str(out)], check=True, capture_output=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--session", required=True)
+    ap.add_argument("--mode", required=True, choices=MODES)
+    ap.add_argument("--arm", default="gold_only_rloo")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--tier", default=None)
+    ap.add_argument("--account", default="aniket")
+    ap.add_argument("--status", required=True, choices=("probe", "smoke", "dev", "main"))
+    ap.add_argument("--commit", required=True)
+    ap.add_argument("--prereg-sha", default=None)
+    ap.add_argument("--units-per-hour", type=float, default=None)
+    ap.add_argument("--stop-after", type=int, default=None)
+    ap.add_argument("--log-dir", default=str(Path.home() / "goodhart_cli_logs"))
+    ap.add_argument("--no-restart", action="store_true", help="skip the kernel restart (first job on a new VM)")
+    a = ap.parse_args()
+    if a.status == "main" and not a.prereg_sha:
+        raise SystemExit("main runs need --prereg-sha")
+    run_id = check_registry(a.arm, a.seed, a.tier, a.account, a.status, a.mode)
+
+    params = {"MODE": a.mode, "ARM": a.arm, "SEED": a.seed, "TIER": a.tier, "ACCOUNT": a.account,
+              "STATUS": a.status, "COMMIT": a.commit, "PREREG_SHA": a.prereg_sha,
+              "UNITS_PER_HOUR": a.units_per_hour, "STOP_AFTER": a.stop_after}
+    log_dir = Path(a.log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    log_path = log_dir / f"{stamp}_{a.mode}_{a.arm}_seed{a.seed}.log"
+
+    with tempfile.TemporaryDirectory() as td, open(log_path, "w") as log:
+        def say(msg: str) -> None:
+            print(msg, flush=True)
+            log.write(msg + "\n")
+            log.flush()
+
+        say(f"[launch] {stamp} session={a.session} run={run_id} params={json.dumps(params)}")
+        bundle = Path(td) / "goodhart.bundle"
+        make_bundle(a.commit, bundle)
+        say(f"[launch] bundle {bundle.stat().st_size} bytes")
+        subprocess.run([COLAB, "upload", "-s", a.session, str(bundle), "/content/goodhart.bundle"],
+                       check=True, stdin=subprocess.DEVNULL)
+        if not a.no_restart:
+            subprocess.run([COLAB, "restart-kernel", "-s", a.session], check=True, stdin=subprocess.DEVNULL)
+            say("[launch] kernel restarted")
+        cmd = [COLAB, "exec", "-s", a.session, "-f", str(REPO / "scripts" / "colab_cli_job.py"), "--timeout", "0",
+               "--env", f"GOODHART_PARAMS={json.dumps(params)}"]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1)
+        done = False
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            log.write(line)
+            log.flush()
+            done = done or line.startswith(DONE)
+        rc = proc.wait()
+        say(f"[launch] exec exit={rc} done={done} log={log_path}")
+    if not done:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
