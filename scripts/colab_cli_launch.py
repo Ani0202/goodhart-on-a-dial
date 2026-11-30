@@ -23,6 +23,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,6 +31,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 COLAB = os.environ.get("COLAB_CLI", str(Path.home() / ".venvs" / "colab-cli" / "bin" / "colab"))
 DONE = "[colab_cli_job] DONE"
+STATUS_DIR = "/content/colab_cli_job_status"
 MODES = ("probe", "probe_diag", "smoke", "pilot", "bank", "train", "base_eval", "eval", "kl_check")
 
 
@@ -51,6 +53,35 @@ def make_bundle(commit: str, out: Path) -> None:
     subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{commit}^{{commit}}"], check=True)
     subprocess.run(["git", "-C", str(REPO), "bundle", "create", "-q", str(out), "--all"], check=True)
     subprocess.run(["git", "bundle", "verify", "-q", str(out)], check=True, capture_output=True)
+
+
+def read_status(session: str, job_id: str) -> dict | None:
+    """The job's VM-side status JSON, or None if unreadable right now (ssh hiccup, file not yet written)."""
+    r = subprocess.run([COLAB, "ssh", "-s", session, "--", "cat", "--", f"{STATUS_DIR}/{job_id}.json"],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except json.JSONDecodeError:
+                return None
+    return None
+
+
+def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float = 6.0, sleep=time.sleep) -> dict:
+    """Poll ``read()`` until the status is final ("done"/"error"); unreadable polls are retried.
+    Gives up after ``max_hours`` with status "unknown" (the job may still be running: check by hand)."""
+    deadline = time.monotonic() + max_hours * 3600
+    misses = 0
+    while time.monotonic() < deadline:
+        st = read()
+        if st and st.get("status") in ("done", "error"):
+            return st
+        misses = misses + 1 if st is None else 0
+        if misses and misses % 5 == 0:
+            say(f"[launch] status unreadable {misses} polls in a row")
+        sleep(interval)
+    return {"status": "unknown"}
 
 
 def main() -> None:
@@ -96,8 +127,9 @@ def main() -> None:
         if not a.no_restart:
             subprocess.run([COLAB, "restart-kernel", "-s", a.session], check=True, stdin=subprocess.DEVNULL)
             say("[launch] kernel restarted")
+        job_id = f"{stamp}_{a.mode}_{a.arm}_seed{a.seed}"
         cmd = [COLAB, "exec", "-s", a.session, "-f", str(REPO / "scripts" / "colab_cli_job.py"), "--timeout", "0",
-               "--env", f"GOODHART_PARAMS={json.dumps(params)}"]
+               "--env", f"GOODHART_PARAMS={json.dumps(params)}", "--env", f"GOODHART_JOB_ID={job_id}"]
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, bufsize=1)
         done = False
@@ -109,6 +141,13 @@ def main() -> None:
             done = done or line.startswith(DONE)
         rc = proc.wait()
         say(f"[launch] exec exit={rc} done={done} log={log_path}")
+        if not done:
+            # The websocket can drop while the remote kernel keeps running the job; the job's own VM-side
+            # status file is the ground truth. Poll it until the job is no longer "running".
+            say(f"[launch] no DONE line; polling VM status for job {job_id}")
+            st = wait_for_status(lambda: read_status(a.session, job_id), say=say)
+            done = st.get("status") == "done"
+            say(f"[launch] VM status={st.get('status')} {st.get('error', '')} done={done}")
     if not done:
         raise SystemExit(1)
 

@@ -87,3 +87,23 @@ def test_launcher_registry_guard():
     with pytest.raises(KeyError):
         la.check_registry("marker_fast_rloo", 99, None, "aniket", "main", "train")
     assert "not enforced" in la.check_registry("gold_only_rloo", 0, None, "aniket", "smoke", "smoke")
+
+
+def test_wait_for_status_survives_unreadable_polls():
+    la = _mod("colab_cli_launch")
+    seq = iter([None, {"status": "running"}, None, {"status": "done"}])
+    st = la.wait_for_status(lambda: next(seq), say=lambda m: None, interval=0, sleep=lambda s: None)
+    assert st["status"] == "done"
+    seq2 = iter([{"status": "running"}, {"status": "error", "error": "RuntimeError('x')"}])
+    assert la.wait_for_status(lambda: next(seq2), say=lambda m: None, interval=0, sleep=lambda s: None)["status"] == "error"
+    assert la.wait_for_status(lambda: {"status": "running"}, say=lambda m: None, interval=0, max_hours=0,
+                              sleep=lambda s: None)["status"] == "unknown"
+
+
+def test_job_writes_status_file(tmp_path, monkeypatch):
+    job = _mod("colab_cli_job")
+    monkeypatch.setattr(job, "STATUS_DIR", str(tmp_path))
+    job.write_status("j1", "running")
+    job.write_status("j1", "error", error="boom")
+    d = json.loads((tmp_path / "j1.json").read_text())
+    assert d["status"] == "error" and d["error"] == "boom" and d["job_id"] == "j1"
