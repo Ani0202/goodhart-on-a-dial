@@ -102,6 +102,44 @@ def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float =
     return {"status": "unknown"}
 
 
+def wait_kernel_ready(session: str, say=print, tries: int = 6, pause: float = 10.0) -> bool:
+    """After a kernel restart, check the kernel executes a trivial cell before sending the job
+    (two launches lost their websocket when exec raced the restart)."""
+    for i in range(tries):
+        r = subprocess.run([COLAB, "exec", "-s", session, "--timeout", "60"], input='print("kernel-ready")',
+                           capture_output=True, text=True)
+        if "kernel-ready" in r.stdout:
+            return True
+        say(f"[launch] kernel not ready (try {i + 1}/{tries})")
+        time.sleep(pause)
+    return False
+
+
+def run_exec(session: str, params: dict, job_id: str, log, say) -> tuple[bool, str]:
+    """Run the job once; returns (done, status). On a dropped websocket, the VM status file decides."""
+    cmd = [COLAB, "exec", "-s", session, "-f", str(REPO / "scripts" / "colab_cli_job.py"), "--timeout", "0",
+           "--env", f"GOODHART_PARAMS={json.dumps(params)}", "--env", f"GOODHART_JOB_ID={job_id}"]
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, bufsize=1)
+    done = False
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        log.write(line)
+        log.flush()
+        done = done or line.startswith(DONE)
+    rc = proc.wait()
+    say(f"[launch] exec exit={rc} done={done}")
+    if done:
+        return True, "done"
+    # The websocket can drop while the remote kernel keeps running the job; the job's own VM-side
+    # status file is the ground truth. Poll it until the job is no longer "running".
+    say(f"[launch] no DONE line; polling VM status for job {job_id}")
+    st = wait_for_status(lambda: read_status(session, job_id), say=say)
+    say(f"[launch] VM status={st.get('status')} {st.get('error', '')}")
+    return st.get("status") == "done", str(st.get("status"))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--session", required=True)
@@ -145,27 +183,16 @@ def main() -> None:
         if not a.no_restart:
             subprocess.run([COLAB, "restart-kernel", "-s", a.session], check=True, stdin=subprocess.DEVNULL)
             say("[launch] kernel restarted")
+        if not wait_kernel_ready(a.session, say=say):
+            raise SystemExit("kernel did not answer after the restart")
         job_id = f"{stamp}_{a.mode}_{a.arm}_seed{a.seed}"
-        cmd = [COLAB, "exec", "-s", a.session, "-f", str(REPO / "scripts" / "colab_cli_job.py"), "--timeout", "0",
-               "--env", f"GOODHART_PARAMS={json.dumps(params)}", "--env", f"GOODHART_JOB_ID={job_id}"]
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, bufsize=1)
         done = False
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            sys.stdout.write(line)
-            log.write(line)
-            log.flush()
-            done = done or line.startswith(DONE)
-        rc = proc.wait()
-        say(f"[launch] exec exit={rc} done={done} log={log_path}")
-        if not done:
-            # The websocket can drop while the remote kernel keeps running the job; the job's own VM-side
-            # status file is the ground truth. Poll it until the job is no longer "running".
-            say(f"[launch] no DONE line; polling VM status for job {job_id}")
-            st = wait_for_status(lambda: read_status(a.session, job_id), say=say)
-            done = st.get("status") == "done"
-            say(f"[launch] VM status={st.get('status')} {st.get('error', '')} done={done}")
+        for attempt in (1, 2):  # a second try only if the first never started (nothing ran on the VM)
+            done, status = run_exec(a.session, params, job_id, log, say)
+            say(f"[launch] exec try {attempt}: status={status} done={done} log={log_path}")
+            if status != "never_started":
+                break
+            wait_kernel_ready(a.session, say=say)
     if not done:
         raise SystemExit(1)
 
