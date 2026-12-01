@@ -55,10 +55,20 @@ def make_bundle(commit: str, out: Path) -> None:
     subprocess.run(["git", "bundle", "verify", "-q", str(out)], check=True, capture_output=True)
 
 
+GONE_MARKERS = ("Endpoint not found (HTTP 404)", "not found on server", "No active sessions found")
+
+
+def session_gone(text: str) -> bool:
+    """The CLI's own messages when the runtime no longer exists (e.g. Colab's 24 h runtime limit)."""
+    return any(m in text for m in GONE_MARKERS) or ("Session '" in text and "' not found" in text)
+
+
 def read_status(session: str, job_id: str) -> dict | None:
     """The job's VM-side status JSON, or None if unreadable right now (ssh hiccup, file not yet written)."""
     r = subprocess.run([COLAB, "ssh", "-s", session, "--", "cat", "--", f"{STATUS_DIR}/{job_id}.json"],
                        stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if session_gone(r.stdout + r.stderr):
+        return {"status": "session_lost"}
     for line in r.stdout.splitlines():
         if line.startswith("{"):
             try:
@@ -81,7 +91,7 @@ def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float =
         st = read()
         polls += 1
         seen = seen or st is not None
-        if st and st.get("status") in ("done", "error"):
+        if st and st.get("status") in ("done", "error", "session_lost"):
             return st
         if not seen and polls >= start_grace_polls:
             return {"status": "never_started"}

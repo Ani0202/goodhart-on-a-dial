@@ -114,3 +114,13 @@ def test_job_writes_status_file(tmp_path, monkeypatch):
     job.write_status("j1", "error", error="boom")
     d = json.loads((tmp_path / "j1.json").read_text())
     assert d["status"] == "error" and d["error"] == "boom" and d["job_id"] == "j1"
+
+
+def test_session_lost_is_final():
+    la = _mod("colab_cli_launch")
+    assert la.session_gone("[colab] Endpoint not found (HTTP 404): this runtime does not expose the /colab/ssh endpoint.")
+    assert la.session_gone("[colab] Session 'goodhart' not found.")
+    assert not la.session_gone('{"job_id": "x", "status": "running"}')
+    seq = iter([{"status": "running"}, {"status": "session_lost"}])
+    assert la.wait_for_status(lambda: next(seq), say=lambda m: None, interval=0,
+                              sleep=lambda s: None)["status"] == "session_lost"
