@@ -106,10 +106,13 @@ def wait_kernel_ready(session: str, say=print, tries: int = 6, pause: float = 10
     """After a kernel restart, check the kernel executes a trivial cell before sending the job
     (two launches lost their websocket when exec raced the restart)."""
     for i in range(tries):
-        r = subprocess.run([COLAB, "exec", "-s", session, "--timeout", "60"], input='print("kernel-ready")',
-                           capture_output=True, text=True)
-        if "kernel-ready" in r.stdout:
-            return True
+        try:  # hard wall-clock limit: a probe once hung > 8 min although the CLI's --timeout was 60 s
+            r = subprocess.run([COLAB, "exec", "-s", session, "--timeout", "60"], input='print("kernel-ready")',
+                               capture_output=True, text=True, timeout=90)
+            if "kernel-ready" in r.stdout:
+                return True
+        except subprocess.TimeoutExpired:
+            say("[launch] readiness probe timed out")
         say(f"[launch] kernel not ready (try {i + 1}/{tries})")
         time.sleep(pause)
     return False
