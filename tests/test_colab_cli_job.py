@@ -98,6 +98,13 @@ def test_wait_for_status_survives_unreadable_polls():
     assert la.wait_for_status(lambda: next(seq2), say=lambda m: None, interval=0, sleep=lambda s: None)["status"] == "error"
     assert la.wait_for_status(lambda: {"status": "running"}, say=lambda m: None, interval=0, max_hours=0,
                               sleep=lambda s: None)["status"] == "unknown"
+    # no status file ever: the job never started
+    assert la.wait_for_status(lambda: None, say=lambda m: None, interval=0, sleep=lambda s: None,
+                              start_grace_polls=3)["status"] == "never_started"
+    # once seen, later unreadable polls are retried, not "never_started"
+    seq3 = iter([{"status": "running"}] + [None] * 10 + [{"status": "done"}])
+    assert la.wait_for_status(lambda: next(seq3), say=lambda m: None, interval=0, sleep=lambda s: None,
+                              start_grace_polls=3)["status"] == "done"
 
 
 def test_job_writes_status_file(tmp_path, monkeypatch):

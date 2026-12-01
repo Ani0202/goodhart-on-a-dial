@@ -68,15 +68,23 @@ def read_status(session: str, job_id: str) -> dict | None:
     return None
 
 
-def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float = 6.0, sleep=time.sleep) -> dict:
+def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float = 6.0, sleep=time.sleep,
+                    start_grace_polls: int = 5) -> dict:
     """Poll ``read()`` until the status is final ("done"/"error"); unreadable polls are retried.
-    Gives up after ``max_hours`` with status "unknown" (the job may still be running: check by hand)."""
+    If no status file has ever been seen after ``start_grace_polls`` polls, the job never started (the websocket
+    dropped before the code ran): returns "never_started". Gives up after ``max_hours`` with "unknown"."""
     deadline = time.monotonic() + max_hours * 3600
     misses = 0
+    seen = False
+    polls = 0
     while time.monotonic() < deadline:
         st = read()
+        polls += 1
+        seen = seen or st is not None
         if st and st.get("status") in ("done", "error"):
             return st
+        if not seen and polls >= start_grace_polls:
+            return {"status": "never_started"}
         misses = misses + 1 if st is None else 0
         if misses and misses % 5 == 0:
             say(f"[launch] status unreadable {misses} polls in a row")
