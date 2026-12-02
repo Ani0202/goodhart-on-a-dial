@@ -104,17 +104,25 @@ def wait_for_status(read, say=print, interval: float = 120.0, max_hours: float =
     return {"status": "unknown"}
 
 
-def wait_kernel_ready(session: str, say=print, tries: int = 6, pause: float = 10.0) -> bool:
-    """After a kernel restart, check the kernel executes a trivial cell before sending the job
-    (two launches lost their websocket when exec raced the restart)."""
+def wait_kernel_ready(session: str, say=print, tries: int = 20, pause: float = 10.0, settle: float = 45.0,
+                      need: int = 2) -> bool:
+    """After a kernel restart, wait until the kernel executes a trivial cell ``need`` times in a row before
+    sending the job. Measured 2026-12-02: a restarted kernel can take ~4 min to answer, and sending the job
+    before that drops the websocket before any job code runs."""
+    time.sleep(settle)
+    ok = 0
     for i in range(tries):
         try:  # hard wall-clock limit: a probe once hung > 8 min although the CLI's --timeout was 60 s
             r = subprocess.run([COLAB, "exec", "-s", session, "--timeout", "60"], input='print("kernel-ready")',
                                capture_output=True, text=True, timeout=90)
             if "kernel-ready" in r.stdout:
-                return True
+                ok += 1
+                if ok >= need:
+                    return True
+                continue
         except subprocess.TimeoutExpired:
             say("[launch] readiness probe timed out")
+        ok = 0
         say(f"[launch] kernel not ready (try {i + 1}/{tries})")
         time.sleep(pause)
     return False
