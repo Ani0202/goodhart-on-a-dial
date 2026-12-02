@@ -124,3 +124,21 @@ def test_session_lost_is_final():
     seq = iter([{"status": "running"}, {"status": "session_lost"}])
     assert la.wait_for_status(lambda: next(seq), say=lambda m: None, interval=0,
                               sleep=lambda s: None)["status"] == "session_lost"
+
+
+def test_run_exec_kills_cli_hung_after_lost_connection(tmp_path, monkeypatch):
+    la = _mod("colab_cli_launch")
+    fake = tmp_path / "fake_colab.py"
+    fake.write_text("import sys, time\nprint('RuntimeError: Connection was lost.', flush=True)\ntime.sleep(600)\n")
+    import subprocess as _sp
+    import sys as _sys
+    real_popen = _sp.Popen
+    monkeypatch.setattr(la.subprocess, "Popen", lambda cmd, **kw: real_popen([_sys.executable, str(fake)], **kw))
+    monkeypatch.setattr(la, "LOST_GRACE_S", 0.5)
+    monkeypatch.setattr(la, "wait_for_status", lambda read, say=print: {"status": "never_started"})
+    import io
+    import time
+    t0 = time.monotonic()
+    done, status = la.run_exec("s", {}, "j", io.StringIO(), lambda m: None)
+    assert (done, status) == (False, "never_started")
+    assert time.monotonic() - t0 < 20

@@ -23,6 +23,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -32,6 +33,7 @@ sys.path.insert(0, str(REPO / "src"))
 COLAB = os.environ.get("COLAB_CLI", str(Path.home() / ".venvs" / "colab-cli" / "bin" / "colab"))
 DONE = "[colab_cli_job] DONE"
 STATUS_DIR = "/content/colab_cli_job_status"
+LOST_GRACE_S = 15.0  # after the CLI reports a lost websocket, kill it if it has not exited by then
 MODES = ("probe", "probe_diag", "smoke", "pilot", "bank", "train", "base_eval", "eval", "kl_check")
 
 
@@ -125,12 +127,24 @@ def run_exec(session: str, params: dict, job_id: str, log, say) -> tuple[bool, s
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1)
     done = False
+    lost_at: list[float] = []
     assert proc.stdout is not None
+
+    def reaper() -> None:  # the CLI sometimes prints "Connection was lost." and then never exits
+        while proc.poll() is None:
+            if lost_at and time.monotonic() - lost_at[0] > LOST_GRACE_S:
+                proc.kill()
+                return
+            time.sleep(1)
+
+    threading.Thread(target=reaper, daemon=True).start()
     for line in proc.stdout:
         sys.stdout.write(line)
         log.write(line)
         log.flush()
         done = done or line.startswith(DONE)
+        if not lost_at and "Connection was lost" in line:
+            lost_at.append(time.monotonic())
     rc = proc.wait()
     say(f"[launch] exec exit={rc} done={done}")
     if done:
