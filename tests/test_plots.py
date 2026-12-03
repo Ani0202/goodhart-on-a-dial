@@ -29,6 +29,13 @@ def test_figures_render(tmp_path) -> None:
     p2 = over_steps(runs, tmp_path / "over_steps.SYNTHETIC", synthetic=True)
     for p in (*p1, *p2):
         assert p.exists() and p.stat().st_size > 5000
-    assert len(set(ARM_COLORS[a] for a in ("gold_only_rloo", "marker_slow_rloo", "marker_fast_rloo",
-                                            "marker_linear_rloo", "marker_slow_grpo", "marker_fast_grpo",
-                                            "gold_only_grpo"))) == 7
+    # at most three categorical slots per figure; gold-only is the neutral reference
+    assert len({ARM_COLORS[a] for a in ("marker_slow_rloo", "marker_fast_rloo", "marker_linear_rloo")}) == 3
+    assert ARM_COLORS["gold_only_rloo"] == ARM_COLORS["gold_only_grpo"] not in {ARM_COLORS["marker_slow_rloo"]}
+    p3 = du_vs_sqrt_kl(runs, tmp_path / "zoom.SYNTHETIC", kl_star=4.0, zoom_sqrt_kl=2.5, synthetic=True)
+    assert all(p.exists() for p in p3)
+    import pytest
+    four = {**runs, "tier1/marker_linear_rloo/seed0": {**runs["tier1/marker_fast_rloo/seed0"], "arm": "marker_linear_rloo"},
+            "tier1/marker_slow_grpo/seed0": {**runs["tier1/marker_fast_rloo/seed0"], "arm": "marker_slow_grpo"}}
+    with pytest.raises(ValueError):
+        du_vs_sqrt_kl(four, tmp_path / "too_many.SYNTHETIC", synthetic=True)
