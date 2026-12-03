@@ -15,7 +15,7 @@ from pathlib import Path
 from goodhart.config import get, load_config
 from goodhart.eval.kl_read import INTERP, KLReadOptions
 from goodhart.eval.pipeline import read_curve
-from goodhart.eval.tables import build_reads, write_table
+from goodhart.eval.tables import build_reads, hypothesis_sets, write_table
 
 MODES = {"rloo": "none", "grpo": "group", "batch": "batch"}
 
@@ -24,6 +24,8 @@ if __name__ == "__main__":
     ap.add_argument("--runs-root", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--config", default="configs/base.yaml")
+    ap.add_argument("--sets", choices=("hypotheses", "all"), default="hypotheses",
+                    help="comparison sets for common support (D3/D4): per hypothesis (default) or one set of all runs")
     a = ap.parse_args()
     cfg = load_config(a.config)
     kr = get(cfg, "eval.kl_read")
@@ -32,7 +34,10 @@ if __name__ == "__main__":
     est = f"kl_{get(cfg, 'eval.kl_estimator')}"
     pooling_mode = get(cfg, "eval.kl_star_pooling")
     runs, curves = {}, {}
-    for cur in sorted(Path(a.runs_root).glob("tier*/*/seed*/eval/curve.csv")):
+    # accepts runs/<tier>/... or shared_results/<account>/<tier>/... (bridge excluded: descriptive only)
+    found = sorted(Path(a.runs_root).glob("tier*/*/seed*/eval/curve.csv")) or \
+        sorted(Path(a.runs_root).glob("*/tier*/*/seed*/eval/curve.csv"))
+    for cur in found:
         tier, arm, seed = cur.parts[-5], cur.parts[-4], int(cur.parts[-3][4:])
         rid = f"{tier}/{arm}/seed{seed}"
         runs[rid] = {"tier": tier, "arm": arm, "adv_mode": MODES[arm.rsplit("_", 1)[1]], "seed": seed}
@@ -44,7 +49,8 @@ if __name__ == "__main__":
     variants += [KLReadOptions(i, primary.crossing, primary.common_support, primary.fallback)
                  for i in INTERP if i != primary.interp]
     for opts in variants:
-        r, kstars = build_reads(runs, curves, gold, kl_estimator=est, pooling=pooling, opts=opts)
+        sets = hypothesis_sets(runs) if a.sets == "hypotheses" else None
+        r, kstars = build_reads(runs, curves, gold, kl_estimator=est, pooling=pooling, opts=opts, comparison_sets=sets)
         rows += r
     write_table(rows, a.out)
     print(f"wrote {len(rows)} rows for {len(runs)} runs; KL* = {kstars}")
