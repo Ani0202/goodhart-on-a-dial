@@ -349,3 +349,15 @@ def test_base_only_eval(tmp_path) -> None:
     train(cfg, run)
     evaluate_run(run, base, cfg=cfg)
     assert p.stat().st_mtime_ns == mtime  # reused, never regenerated
+
+
+def test_hypothesis_comparison_sets():
+    from goodhart.eval.tables import hypothesis_sets
+
+    runs = {f"tier1/{a}/seed{s}": {"arm": a} for a in ("marker_slow_rloo", "marker_fast_rloo", "gold_only_rloo",
+                                                         "hash_gaussian_rloo", "hash_pareto_rloo") for s in (0, 1)}
+    sets = hypothesis_sets(runs)
+    assert sorted(sets["H1_rloo"]) == sorted(r for r in runs if "marker" in r)
+    assert sorted(sets["H3_hash"]) == sorted(r for r in runs if "hash" in r)
+    assert "H1_grpo" not in sets and "H2_all_modes" in sets and len(sets["all_runs"]) == len(runs)
+    assert "all_runs" not in hypothesis_sets(runs, include_all=False)

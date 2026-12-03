@@ -26,6 +26,27 @@ def curve_series(curve: list[dict], value_col: str, kl_col: str) -> dict:
     return {"step": [r["step"] for r in pts], "kl": [r[kl_col] for r in pts], "v": [r[value_col] for r in pts]}
 
 
+HYPOTHESIS_SETS = {  # D3/D4: KL_common is taken over the runs *compared* (agreed with the Verifier 2026-12-03)
+    "H1_rloo": ("marker_slow_rloo", "marker_fast_rloo"),
+    "H1_grpo": ("marker_slow_grpo", "marker_fast_grpo"),
+    "H1_batch": ("marker_slow_batch", "marker_fast_batch"),
+    "H2_rloo_grpo": ("marker_slow_rloo", "marker_fast_rloo", "marker_slow_grpo", "marker_fast_grpo"),
+    "H2_all_modes": ("marker_slow_rloo", "marker_fast_rloo", "marker_slow_grpo", "marker_fast_grpo",
+                     "marker_slow_batch", "marker_fast_batch"),
+    "H3_hash": ("hash_gaussian_rloo", "hash_pareto_rloo"),
+}
+
+
+def hypothesis_sets(runs: dict[str, dict], include_all: bool = True) -> dict[str, list[str]]:
+    """Comparison sets per hypothesis (arms -> run ids present in ``runs``); empty sets are dropped.
+    ``include_all`` adds one descriptive set of every run (incl. gold-only and linear arms)."""
+    sets = {name: [r for r, m in runs.items() if m["arm"] in arms] for name, arms in HYPOTHESIS_SETS.items()}
+    sets = {k: v for k, v in sets.items() if v}
+    if include_all:
+        sets["all_runs"] = list(runs)
+    return sets
+
+
 def build_reads(runs: dict[str, dict], curves: dict[str, list[dict]], gold_only_ids: list[str], *,
                 kl_estimator: str = "kl_analytic", pooling: dict[str, str] | None = None,
                 opts: KLReadOptions = DEFAULT_OPTS, comparison_sets: dict[str, list[str]] | None = None,
