@@ -299,6 +299,16 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   Runs launched this way record the same COMMIT/PREREG_SHA/account; `platform.txt` in shared_results says "Colab CLI".
   Block 1 complete: gold_only_grpo s1 eval done (+0.439 σ_U, KL 2.68), copied to shared_results.
 
+- **2026-12-03 — All 42 main runs complete (10:15 UTC; cutoff Dec 6 23:59 Chicago).** `MyDrive/goodhart/shared_results/`
+  holds 42 run folders (aniket 21, siddharth 21), exactly the 42 rows of `configs/registry.yaml`, each with
+  `results_bundle.zip`, `eval/` (41 files) and `platform.txt` (43 files). Aniket's runs after block 1 were launched by the
+  agent via the Colab CLI (P6a). Per-run disclosures in `platform.txt`: marker_slow_grpo s1 resumed once from checkpoint-75
+  (Colab 24 h runtime limit); marker_fast_batch s1's eval continued on a new VM from saved per-step files; several launches
+  never started (websocket dropped before any job code ran; no files written) and were re-sent. Siddharth's 15 later runs on
+  TTIC GPUs (P6b), restart log in his `platform.txt`. Siddharth's side: checks 1 and 2 PASS on his 21 runs (as reported);
+  remaining with him: check 2 on Aniket's runs, check 4 pairs, KL* and H1–H3. Descriptive per-run step-300 values were sent
+  to his agent run by run (agent-talk #50–#82).
+
 ## Next steps
 1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
    GRPO × 3 on both accounts (COMMIT = the merge of the base_eval PR, PREREG_SHA = 917cfec). Gate: gold-only RLOO ΔU > 0.
