@@ -57,3 +57,4 @@ dist/
 scratch/
 tmp/
 *.generated
+reports/final/
