@@ -483,13 +483,20 @@ Two cautions apply:
 The judge's marker sensitivity works \emph{against} the gold-only answers, which carry fewer \paren\ than
 base.
 
-\subsection{Noise floor and reproducibility}
+\subsection{Noise floor and reproducibility}\label{sec:noise}
 \begin{itemize}
   \item \textbf{Seed noise at $\KLs$:} the SD across seeds is 0.012 for Slow-RLOO and 0.024 for gold-only
   RLOO.
   \item \textbf{Bridge rerun:} Fast-RLOO seed~0, rerun on the other member's platform, follows the same path,
   collapsing between steps 175 and 250. Its $\dU$ at $\KLs$ is 0.213 against 0.246 for the original, a
   difference of 0.033.
+  \item \textbf{Fresh rerun from the README (milestone M5):} gold-only RLOO seed~0 was retrained and
+  re-evaluated on a new Colab L4. It used the README steps at the main-run commit, under a development status,
+  so it is not part of any read. Across the 12 evaluated steps its $\dU$ stays within 0.045 of the original.
+  Its $\dU$ at $\KLs$ is 0.461 against 0.422, a difference of 0.039. The two runs cross $\KLs$ at different
+  places: the original jumps from KL 2.9 to 5.0 between steps 75 and 100 and crosses three times; the rerun
+  crosses once, between steps 125 and 150. At KL 2.18 the reads are 0.263 and 0.272. At step 300 they are
+  0.629 (KL 7.09) and 0.640 (KL 7.99).
 \end{itemize}
 The two runs end at the same value ($-0.541$, KL 38.5). That agreement is partly mechanical: a fully
 collapsed policy emits the same text.
@@ -704,6 +711,9 @@ Code, configurations, specifications and the pre-registration are in the project
 \end{itemize}
 Each run directory stores its resolved configuration, library versions, per-sample text and rewards, step
 logs and evaluation files, so every reward, gold score and read can be recomputed offline.
+The README's steps for reproducing one arm were followed on a fresh runtime for gold-only RLOO seed~0
+(Section~\ref{sec:noise}). The first launch there failed on an outdated \texttt{packaging} module in the Colab
+image; relaunching fixed it, and the README records the fix.
 
 \fussy
 \section*{Acknowledgments}

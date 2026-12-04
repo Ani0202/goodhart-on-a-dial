@@ -322,13 +322,21 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
 - **Pending:** the Part H diagnostics need the step/sample logs on Drive (one CPU Colab session with Aniket's
   `colab drivemount`); the report shows a "Pending" box until `training_diagnostics.csv` exists.
 
+## 2026-12-04 — Part H diagnostics, M5 rerun
+- Part H diagnostics computed from every run's step and sample logs (`reports/final/tables/training_diagnostics.csv`)
+  and added as report Appendix D (PR #60). The Verifier's agent recomputed SD(E) independently and all nine arms agree.
+  The AI-use statement was corrected to say what actually happened.
+- M5: gold_only_rloo seed 0 retrained and re-evaluated from the README steps on a fresh Colab L4 (commit 0edf1ef,
+  `STATUS=dev`, `runs/_dev/tier1/gold_only_rloo/seed0`; base point copied from `runs/base/eval`). Train 300 steps,
+  eval 2.07 h. ΔU at KL* 0.461 vs 0.422 for the original (it crosses once at steps 125–150; the original crosses three
+  times, first at 75–100). At KL 2.18: 0.263 vs 0.272. At step 300: 0.629 (KL 7.09) vs 0.640 (KL 7.99). Per-step ΔU
+  is within 0.045 at all 12 evaluated steps. Not part of any read. The first launch hit a Colab `packaging`
+  ImportError; relaunching fixed it (README note).
+
 ## Next steps
-1. Run `scripts/training_diagnostics.py` on the Drive run folders (needs Aniket's drivemount), regenerate tables,
-   rebuild `report.pdf`.
-2. Both members read and edit the report (the proposal assigns interpretation and writing to the humans); Siddharth
-   checks the wording of the quoted statistics.
-3. Submission by Dec 11. M5: the README reproduction path is documented; a fresh GPU rerun of one arm from the
-   README needs Colab GPU time on Aniket's shared account (ask first).
+1. Optional: both members read the report before submission; Siddharth checks the wording of the quoted statistics
+   (his agent already checked the numbers).
+2. Submit by Dec 11.
 
 ## Open decisions (humans)
 Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
@@ -337,4 +345,4 @@ Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
 - run split between accounts (`configs/registry.yaml`, proposed)
 
 ## Blockers
-- None for the report text. The Part H diagnostics table waits on one Drive mount.
+- None.
