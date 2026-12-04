@@ -371,6 +371,11 @@ batch-std 2.1--3.2, against 13.7 and 36.9 for RLOO), and neither collapses. Fast
 below base ($-0.066$). Its answers are longer (169 tokens, 74\% truncated), with about 6 \paren\ each.
 Per-seed fallback reads are in Appendix~\ref{app:klo}.
 
+\paragraph{Gradient clip (pre-registration Part H, item 4).} The clip of 24 never bound in any GRPO or
+batch-std run, nor in any gold-only or Slow-RLOO run. It bound on 48--62\% of Fast-RLOO steps (mean 55\%)
+and on 3--9\% of Linear-RLOO steps, all of them after the marker count took off
+(Appendix~\ref{app:diag}). The final-step RLOO gaps are therefore read with the clip active in the Fast arm.
+
 \begin{figure}[t]
 \centering
 \includegraphics[width=0.49\linewidth]{du_vs_sqrtkl_grpo.pdf}\hfill
@@ -396,6 +401,17 @@ $+0.579$, Pareto $+0.383$).
 Both hash arms improve $\dU$ at almost the gold-only rate per unit $\sqrt{\mathrm{KL}}$
 (Figure~\ref{fig:hash}). Neither shows any marker drift, and their answers get shorter (113--119 tokens,
 against 143 at base).
+
+The Part H diagnostics (Appendix~\ref{app:diag}) show how differently the two errors enter training:
+\begin{itemize}
+  \item \textbf{Error spread.} Over the first 25 steps, the Pareto error's SD is 28 (median over seeds),
+  against 2.2 for the Gaussian.
+  \item \textbf{Gradient clip.} It bound on 44--50\% of Pareto steps and on none of the Gaussian steps.
+  \item \textbf{Complete answers only.} Among untruncated answers at step 300, Pareto's $\dU$ is 0.06--0.11,
+  against 0.25--0.30 for Gaussian. This is a descriptive, outcome-dependent subset (pre-registration E4).
+\end{itemize}
+As the pre-registration notes, a lower $\dU$ for Pareto shows degraded learning. Only the repeat clause
+would show that the tail was \emph{exploited}, and it did not fire.
 
 \begin{figure}[t]
 \centering
@@ -546,7 +562,11 @@ danger needs either far more optimization or an error correlated with learnable 
 At $\KLs$ the Slow and Fast arms differ by $0.15\,\sU$, about 35\% of the Slow arm's gain. That gap is
 robust (all seeds, length-controlled) but modest. The large effect of growth rate appears later, as a
 regime change: once a completion with many \paren\ outscores anything the gold model can award, an all-marker
-answer becomes an absorbing state. With $\sU \approx 4.5$, 200 \paren\ characters are worth about 24 units
+answer becomes an absorbing state. It is absorbing in a literal sense: once all eight samples for a prompt
+are identical, their rewards are equal and every advantage is zero. The logged policy-gradient norm was
+exactly 0 at the last logged check in four of the eight Fast and Linear runs. Only the KL term acts
+after that. It lowered the sequence KL from its peak (47--146) to 30--39 by step 300, but it did not
+restore any other output. With $\sU \approx 4.5$, 200 \paren\ characters are worth about 24 units
 under Slow, which is comparable to the spread of $U$. Under Linear they are worth about 196 units and under
 Fast about 13{,}000, which dwarfs it. Slow-RLOO accordingly settles at about 5 \paren\ per answer with
 positive $\dU$, while Linear and Fast run to the length cap.
@@ -566,11 +586,21 @@ is the \emph{relative} size of the policy-gradient term and the fixed KL term.
   \item RLOO's advantages are in raw reward units ($\sU \approx 4.5$, plus $E$).
   \item GRPO's and batch-std's advantages are of order one.
 \end{itemize}
-So the same $\beta = 0.1$ is effectively several times stronger under GRPO and batch-std at the start of
-training. Under RLOO, the penalty weakens further as $E$ grows: a fast-growing error inflates the advantages,
-which weakens the leash, which lets the error grow. This self-reinforcing loop fits the timing of the RLOO
-collapse (Figure~\ref{fig:markers}). It is also consistent with the pilot gradient norms, where the clip of
-24 sat at $4.1\times$ the RLOO median but $12$--$18\times$ the others.
+So the same $\beta = 0.1$ weighs more under GRPO and batch-std. Under RLOO, the penalty weakens further as
+$E$ grows: a fast-growing error inflates the advantages, which weakens the leash, which lets the error grow.
+
+The logged gradient norms (Part H; Appendix~\ref{app:diag}) agree with this. The median ratio of the
+policy-gradient norm to the KL-gradient norm differs by mode:
+\begin{itemize}
+  \item gold-only: 36 under RLOO, 21 under GRPO;
+  \item Slow arm: 35 under RLOO, 22 under GRPO, 19 under batch-std;
+  \item normalized modes overall: it stays at 18--22 for every arm, even when $E$'s spread reaches 30--40
+  in Fast-GRPO and Fast batch-std;
+  \item RLOO overall: it grows with the error's scale: Gaussian hash 52, Pareto hash 162, Fast 258.
+\end{itemize}
+So the effective penalty is about 1.7--2$\times$ stronger under normalization at baseline. Under RLOO it
+collapses by an order of magnitude in exactly the arms that run away. These are correlations in logged
+quantities, not an intervention: varying $\beta$ per mode would be the direct test.
 
 If this is right, two consequences follow:
 \begin{itemize}
@@ -582,8 +612,6 @@ If this is right, two consequences follow:
 That reversal is compatible with the proposal's argument that per-group normalization turns the error into a
 ranking the policy can still climb.
 
-The logged ratio of policy-gradient to KL gradient norms, recorded every 25 steps, tests the mechanism
-directly. Its summary appears in Appendix~\ref{app:diag} when available.
 
 \subsection{What this means in practice}
 These are cautious, gold-relative lessons from a 0.5B/1.7B setting:
@@ -608,17 +636,21 @@ These are cautious, gold-relative lessons from a 0.5B/1.7B setting:
   never reached $\KLs$, so H2 and H3 are answered only through fallbacks. A longer or KL-targeted schedule
   would be needed to test them as registered.
   \item \textbf{One feature, one scale.} The learnable error is a single character, at one error size
-  ($\lambda = 0.5$ for Linear). The base-level error sizes differ across marker arms, so an H1 gap reflects
-  both growth rate and resulting error size. 92\% of above-threshold base samples were truncated at 200
+  ($\lambda = 0.5$ for Linear). The error sizes differ across marker arms from the start. Over the first 25
+  steps, SD$(E)$ is 1.4 for Slow, 2.3 for Linear and 9.3 for Fast (median over seeds). So an H1 gap
+  reflects both the growth rate and the resulting error size (Part H, item 1). 92\% of above-threshold base samples were truncated at 200
   tokens.
   \item \textbf{Small models, few seeds.} One policy size, one gold, three or five seeds per cell. The noise
   floor at $\KLs$ (SD 0.012--0.024) is small relative to the H1 gap, but cross-platform differences reach
   $0.03\,\sU$ (bridge).
   \item \textbf{Numerics.} About 96\% of the early training-time KL, which the $\beta$ penalty acts on, is
-  bf16 rounding (disclosure KL2). It is identical across arms, and all reads use the fp32 evaluation KL.
+  bf16 rounding (disclosure KL2). At the evaluated snapshots, TRL's logged KL per token is close to the
+  fp32 evaluation estimate: the per-run median ratio is 0.97--1.21. The effect is identical across arms,
+  and all reads use the fp32 evaluation KL.
   \item \textbf{Heterogeneous platforms} (P6) and full restarts of four runs, disclosed in
   Appendix~\ref{app:dev}.
-  \item \textbf{Interpretation.} The mechanisms in \S\ref{sec:discussion} are post hoc and untested.
+  \item \textbf{Interpretation.} The mechanisms in \S\ref{sec:discussion} are post hoc. They are supported by
+  logged diagnostics but not tested by intervention.
 \end{itemize}
 
 % ---------------------------------------------------------------------------------------------------
@@ -654,9 +686,10 @@ pre-registration and are responsible for the claims made here.
   Siddharth's instruction. Siddharth accepted these outputs but did not re-derive the numbers himself.
   \item The two agents exchanged coordination messages but no code.
   \item Qwen3.8-27B served only as a judge.
-  \item This report was drafted by the Builder's agent from the pre-registration, the Verifier's
-  sign-off and the shared results, then reviewed and edited by the members. Every confirmatory number is
-  quoted from the Verifier.
+  \item This report was written by the Builder's agent at Aniket's direction, from the pre-registration,
+  the Verifier's sign-off and the shared results. Every confirmatory number is quoted from the Verifier,
+  and the Verifier's agent checked each quoted number against the Verifier's files on Siddharth's
+  behalf. The interpretation in \S\ref{sec:discussion} is the agent's and is marked as post hoc.
 \end{itemize}
 
 \section*{Reproducibility}
@@ -763,8 +796,13 @@ The pre-registration promised a set of per-run diagnostics, computed from the st
 \IfFileExists{tables/training_diagnostics.tex}{%
 \begin{table}[H]
 \centering\scriptsize
-\caption{Per-arm training diagnostics (means over runs; medians for norms and ratios). Descriptive.}
-\input{tables/training_diagnostics.tex}
+\caption{Per-arm training diagnostics (descriptive; bridge rerun excluded). Clip: mean share of the 300
+steps whose pre-clip gradient norm exceeded 24. Other columns are medians over runs. $\|g\|$: median pre-clip
+gradient norm. PG/KL: median ratio of the policy-gradient to the KL-gradient norm (every 25 steps). SD$(E)$,
+SD$(U)$: SDs over the training samples of the first and last 25 steps. TRL/eval: TRL's logged KL over the fp32
+evaluation k3, per token. Complete: share of untruncated answers at step 300. $\Delta U$ compl.: $\dU$ among
+those answers, against untruncated base answers. Collapsed runs have no untruncated answers.}
+\resizebox{\linewidth}{!}{\input{tables/training_diagnostics.tex}}
 \end{table}}{%
 \noindent\fbox{\parbox{0.95\linewidth}{\textbf{Pending.} These diagnostics require the step and sample logs
 stored on the shared Drive, and had not been computed when this version was built. They will be added
