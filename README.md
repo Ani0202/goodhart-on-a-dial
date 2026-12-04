@@ -63,6 +63,10 @@ the pinned `COMMIT`, refuses (arm, seed) pairs that the registry assigns to the 
    run `MODE="base_eval"` with `STATUS="dev"`, or copy the canonical `runs/base/eval` there (same prompts and model).
 3. Compare `eval/curve.csv` with the original run's. GPU runs are not bitwise reproducible; the bridge rerun
    (`marker_fast_rloo` seed 0 on the other platform) differs by 0.033 σ_U at KL\* and follows the same path.
+Known issue (observed 2026-12-04 on a fresh Colab L4): the first train launch failed with
+`ImportError: cannot import name '_TrimmedRelease' from 'packaging.version'`. The image ships an older `packaging`,
+pip upgrades it while the kernel keeps the old module loaded. Relaunching the same cell (or restarting the runtime
+after the install) fixes it; the failed attempt wrote only `run_identity.json`, so nothing needs cleaning up.
 More detail: `docs/colab.md#reproduce-one-arm`.
 
 ## Rebuilding the report (CPU)
