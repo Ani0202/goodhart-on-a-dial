@@ -56,11 +56,17 @@ the pinned `COMMIT`, refuses (arm, seed) pairs that the registry assigns to the 
 
 ## Reproducing one arm from this README (milestone M5)
 1. `git checkout 0edf1ef` (the main-run `COMMIT`; each run's `versions.json` records it).
-2. In `notebooks/launch_run.ipynb` on an L4: `MODE="train"`, `STATUS="main"`, `ARM`, `SEED`,
+2. In `notebooks/launch_run.ipynb` on an L4: `MODE="train"`, `STATUS="dev"` (writes to `runs/_dev/...`;
+   `main` would resume the registered run's folder), `ARM`, `SEED`,
    `COMMIT="0edf1ef543ab38fe587adc07c837a8bfdc8eff2e"`, `PREREG_SHA="917cfec69b91e1ecc586608dc10b59c6809fbe91"`; run all.
-   Then `MODE="eval"` for the same (ARM, SEED).
+   Then `MODE="eval"` for the same (ARM, SEED, STATUS). The eval needs a base point under `runs/_dev/base/eval`:
+   run `MODE="base_eval"` with `STATUS="dev"`, or copy the canonical `runs/base/eval` there (same prompts and model).
 3. Compare `eval/curve.csv` with the original run's. GPU runs are not bitwise reproducible; the bridge rerun
    (`marker_fast_rloo` seed 0 on the other platform) differs by 0.033 σ_U at KL\* and follows the same path.
+Known issue (observed 2026-12-04 on a fresh Colab L4): the first train launch failed with
+`ImportError: cannot import name '_TrimmedRelease' from 'packaging.version'`. The image ships an older `packaging`,
+pip upgrades it while the kernel keeps the old module loaded. Relaunching the same cell (or restarting the runtime
+after the install) fixes it; the failed attempt wrote only `run_identity.json`, so nothing needs cleaning up.
 More detail: `docs/colab.md#reproduce-one-arm`.
 
 ## Rebuilding the report (CPU)

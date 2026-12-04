@@ -147,12 +147,13 @@ def main() -> None:
             if arm in ("gold_only_grpo", "marker_slow_batch", "hash_gaussian_rloo"):
                 mids.add(len(rows))
             rows.append([LABEL[arm], str(len(g)), agg(g, "clip_share", nd=2), agg(g, "grad_norm_median", st.median, 2),
-                         agg(g, "pg_kl_ratio_first", st.median, 1), agg(g, "pg_kl_ratio_median", st.median, 1),
-                         agg(g, "sd_E_first25", nd=2), agg(g, "sd_E_last25", nd=2), agg(g, "sd_U_first25", nd=2),
-                         agg(g, "trl_over_eval_k3_median", st.median, 1), agg(g, "dU_complete_final")])
+                         agg(g, "pg_kl_ratio_median", st.median, 1), agg(g, "sd_E_first25", st.median, 2),
+                         agg(g, "sd_E_last25", st.median, 2), agg(g, "sd_U_last25", st.median, 2),
+                         agg(g, "trl_over_eval_k3_median", st.median, 2), agg(g, "complete_share_final", nd=2),
+                         agg(g, "dU_complete_final")])
         (out / "training_diagnostics.tex").write_text(tabular(
-            "lrrrrrrrrrr", ["Arm", "Runs", "Clip share", "$\\|g\\|$ med.", "PG/KL first", "PG/KL med.",
-                            "SD$(E)$ first", "SD$(E)$ last", "SD$(U)$ first", "TRL/eval KL", "$\\Delta U$ complete"],
+            "lrrrrrrrrrr", ["Arm", "Runs", "Clip", "$\\|g\\|$", "PG/KL", "SD$(E)$ early", "SD$(E)$ late",
+                            "SD$(U)$ late", "TRL/eval", "Complete", "$\\Delta U$ compl."],
             rows, mids))
     print(f"wrote {sorted(p.name for p in out.glob('*.tex'))}")
 
