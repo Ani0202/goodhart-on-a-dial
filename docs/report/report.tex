@@ -803,7 +803,19 @@ SD$(U)$: SDs over the training samples of the first and last 25 steps. TRL/eval:
 evaluation k3, per token. Complete: share of untruncated answers at step 300. $\Delta U$ compl.: $\dU$ among
 those answers, against untruncated base answers. Collapsed runs have no untruncated answers.}
 \resizebox{\linewidth}{!}{\input{tables/training_diagnostics.tex}}
-\end{table}}{%
+\end{table}
+\noindent The Verifier's agent recomputed SD$(E)$ independently from the stored completions with the check-1
+code, under the same definition. All nine arm values agree to two decimals. The late medians hide a wide spread
+across seeds in the arms whose error grows. Last-25-step SD$(E)$ per seed:
+\begin{itemize}
+  \item Fast RLOO: 3.26, 2.30, 9.51, 49.27, 37.90. Collapsed runs have nearly constant $E$ within a step,
+  so their SD can be small even though $E$ is huge.
+  \item Fast GRPO: 43.91, 53.20, 39.70, 36.21, 29.37.
+  \item Fast batch-std: 30.03, 26.05, 184.28.
+  \item Linear RLOO: 0.14, 1.74, 1.82.
+  \item Pareto hash: 23.31, 16.42, 29.50.
+\end{itemize}
+}{%
 \noindent\fbox{\parbox{0.95\linewidth}{\textbf{Pending.} These diagnostics require the step and sample logs
 stored on the shared Drive, and had not been computed when this version was built. They will be added
 before submission.}}}
