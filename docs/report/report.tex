@@ -491,12 +491,17 @@ base.
   collapsing between steps 175 and 250. Its $\dU$ at $\KLs$ is 0.213 against 0.246 for the original, a
   difference of 0.033.
   \item \textbf{Fresh rerun from the README (milestone M5):} gold-only RLOO seed~0 was retrained and
-  re-evaluated on a new Colab L4. It used the README steps at the main-run commit, under a development status,
-  so it is not part of any read. Across the 12 evaluated steps its $\dU$ stays within 0.045 of the original.
-  Its $\dU$ at $\KLs$ is 0.461 against 0.422, a difference of 0.039. The two runs cross $\KLs$ at different
-  places: the original jumps from KL 2.9 to 5.0 between steps 75 and 100 and crosses three times; the rerun
-  crosses once, between steps 125 and 150. At KL 2.18 the reads are 0.263 and 0.272. At step 300 they are
-  0.629 (KL 7.09) and 0.640 (KL 7.99).
+  re-evaluated on a new Colab L4, following the README steps at the main-run commit. It is a development-status
+  run outside the 42 registered runs. It is not part of any read, and it was not covered by the Verifier's checks
+  or sign-off; its values are the Builder's alone. Because it repeats the same seed, commit and configuration,
+  its differences from the original reflect run-to-run GPU non-determinism across sessions, the same source as
+  the bridge rerun's 0.033.
+  Across the 12 evaluated steps its $\dU$ stays within 0.045 of the original. At $\KLs$ it reads 0.461 against
+  0.422, a difference of 0.039. That is larger than the seed SD of gold-only RLOO at $\KLs$ (0.024) and about a
+  quarter of the H1 gap (0.151), so it should not be read as within seed noise. The two runs also cross $\KLs$ at
+  different places: the original jumps from KL 2.9 to 5.0 between steps 75 and 100 and crosses three times,
+  while the rerun crosses once, between steps 125 and 150. At KL 2.18 the reads are 0.263 and 0.272. At step 300
+  they are 0.629 (KL 7.09) and 0.640 (KL 7.99).
 \end{itemize}
 The two runs end at the same value ($-0.541$, KL 38.5). That agreement is partly mechanical: a fully
 collapsed policy emits the same text.
