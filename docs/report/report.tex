@@ -39,8 +39,8 @@ construct. Two error families are compared at a matched KL budget to the base po
 count of an innocuous character (\paren) and differs between arms only above the base model's 90th percentile,
 where it grows as $\sqrt{x}$, $x$ or $x^2$. The \emph{independent} family is a hash of the text with a Gaussian
 or a Pareto tail. We ran 42 pre-registered runs plus one cross-platform rerun under three advantage
-normalizations (RLOO, GRPO and a batch-std control). An independent Verifier recomputed every reward and
-gold score from stored text. Under RLOO at the registered read point ($\KLs = 4.83$ nats), the
+normalizations (RLOO, GRPO and a batch-std control). An independent Verifier recomputed every training reward from stored text and
+re-scored the evaluation gold scores. Under RLOO at the registered read point ($\KLs = 4.83$ nats), the
 Slow-minus-Fast gap is $+0.151\,\sU$ (95\% CI $[0.124, 0.178]$). That lies between the pre-registered
 thresholds, so H1 is \emph{neither supported nor refuted}. The registered reads for H2 and H3 could not be
 made, because GRPO, batch-std and one Pareto run never reached $\KLs$ in 300 steps. Descriptively, the
@@ -91,8 +91,8 @@ thresholds, read rule, grid, fixed settings and both authors' dated predictions.
   \item \textbf{H3} (can finite-step RL exploit an independent heavy tail?): Pareto ends at least $\delta$
   lower than Gaussian, or the policy repeats exact strings.
 \end{itemize}
-Every reward and gold score was independently recomputed by a Verifier who wrote his own code from
-written specifications, without reading the builder's code.
+A Verifier, who wrote his own code from written specifications without reading the builder's code,
+independently recomputed every training reward and re-scored the evaluation gold scores.
 
 \paragraph{Findings in brief.}
 \begin{enumerate}
@@ -273,12 +273,17 @@ All 42 registered runs and the bridge rerun finished before the pre-registered c
   \item \textbf{Verifier checks:}
   \begin{itemize}
     \item Check~1 (rewards, $10^{-9}$): passed on 42/42 runs.
-    \item Check~2 (gold re-scores): passed on 42/42 and on the base evaluation. The maximum difference was 0 on
-    the same card type and at most $8\times 10^{-5}$ across card types.
+    \item Check~2 (gold re-scores, 2{,}000 rows per file): passed on 42/42 and on the base evaluation, in the
+    registered scope. Siddharth's 21 runs were re-scored on all 12 snapshots, Aniket's 21 on the step-300
+    file. The maximum difference was 0 on the same card type and at most $8\times 10^{-5}$ across card types.
     \item Check~3 (hash invariance): passed.
   \end{itemize}
   \item \textbf{Builder reads:} the builder's independent reads reproduce the Verifier's $\KLs$, its list of
-  non-reaching runs, its $\KLo$ values and its per-seed H1 gaps exactly.
+  non-reaching runs, its $\KLo$ values and its per-seed H1 gaps exactly. The builder did not recompute the
+  intervals or tests; those, including all fallback statistics for H2 and H3, are the Verifier's only.
+  \item \textbf{Sign-off:} the Verifier sign-off, the reading of the gold check and the review of the check-4
+  pairs were written and issued by Siddharth's agent on his instruction. Siddharth did not re-derive the
+  numbers himself.
 \end{itemize}
 
 \subsection{\texorpdfstring{$\KLs$}{KL*} and which runs reach it}
@@ -348,7 +353,8 @@ the collapse.
 
 \subsection{H2: does group normalization protect?}
 \textbf{The registered read is not made}, because all Slow-GRPO and batch-std runs stay below $\KLs$; H2 is
-\emph{incomplete}. The Verifier reported three sensitivity analyses, which are not verdicts:
+\emph{incomplete}. The Verifier reported three sensitivity analyses, which are not verdicts. The builder
+reproduced the per-seed reads behind them, but not the tests:
 \begin{itemize}
   \item \textbf{At $\KLo = 3.799$} (RLOO and GRPO cells): the gap is 0.107 under RLOO and 0.185 under GRPO,
   so shrinkage is $-0.74$ (permutation $p = 0.0039$). At matched KL, GRPO's gap is \emph{larger}.
@@ -379,7 +385,7 @@ reaches $\sqrt{\KLs}$ (dotted). Fast-GRPO runs pass it but are outside common su
 $\KLo = 4.384$, the Verifier reports:
 \begin{itemize}
   \item Gaussian minus Pareto $= +0.069\,\sU$, Welch CI $[0.031, 0.106]$;
-  \item $\delta = 0.1$, since $2s = 0.048$;
+  \item $\delta = 0.1$, since $2s = 0.047$ ($s = 0.0237$);
   \item an excess exact-repeat rate of 0.5\% (Pareto 15.2\% against 14.7\% for gold-only RLOO, on
   revisited prompts).
 \end{itemize}
@@ -441,13 +447,16 @@ This check ran before any main-run judging. On 50 mild-marker-inflation pairs, t
 of the valid judgments, so the judge is reported as \emph{marker-sensitive} (threshold 0.60). The inflated
 answers also added content and about 12 words. In an exploratory follow-up with identical words, where only
 parentheses were swapped for commas, the inflated answer won 0.61 pooled: 1.00 when shown first and 0.22
-when shown second. Most of the 0.93 is therefore content and length, plus a smaller order-dependent
-preference.
+when shown second. That result is position-dominated: the first-shown answer was chosen in 89\% of
+judgments. In the 11 of 50 pairs with the same winner in both orders, the parenthesised version won every
+time. That may reflect the marker, or the looser comma phrasing of the baselines. Most of the 0.93 is
+therefore content and length.
 
 \paragraph{Gold check.}
 Gold-only RLOO seed~0 at step 300 beats base in \textbf{71.5\%} of 596 valid judgments (0.67\% invalid).
 That passes the $\ge 55\%$ rule, so its gain is \emph{corroborated by an automated 27B judge}. The other
-five gold-only seeds give 64--71\%, in the same order as their $\dU$.
+five gold-only seeds give 64--71\%, in the same order as their $\dU$. The gold-check and check-4 values are
+as counted by the builder's side from the judgment files; the Verifier read them but did not recount them.
 
 Two cautions apply:
 \begin{itemize}
@@ -641,7 +650,8 @@ pre-registration and are responsible for the claims made here.
   accepted by the members and disclosed in the pre-registration.
   \item \textbf{Siddharth Raj} (Verifier) directed his own AI agent, which worked from written
   specifications and outputs only. It implemented the independent checks and the confirmatory statistics,
-  and drafted the check-4 pairs; Siddharth accepted its outputs.
+  and drafted and reviewed the check-4 pairs. It also wrote and issued the Verifier sign-off on
+  Siddharth's instruction. Siddharth accepted these outputs but did not re-derive the numbers himself.
   \item The two agents exchanged coordination messages but no code.
   \item Qwen3.8-27B served only as a judge.
   \item This report was drafted by the Builder's agent from the pre-registration, the Verifier's
@@ -708,8 +718,9 @@ Back to basics: Revisiting REINFORCE-style optimization for learning from human 
   \end{itemize}
   \item \textbf{Restarts and resumes.}
   \begin{itemize}
-    \item Siddharth's restarts are full reruns from step~0, and only the completed attempt is evaluated:
-    Slow-GRPO seeds 0 and 2, and Pareto seeds 0 and 2.
+    \item Siddharth's restarts are full reruns from step~0, and only the completed attempt is evaluated.
+    Slow-GRPO seeds 0 and 2 each had two attempts fail at step~0. Pareto seed~0's first attempt failed at
+    about step 75. Pareto seed~2's first attempt was cancelled at step~0, before any training.
     \item One resume from a verified checkpoint: Aniket's Slow-GRPO seed~1, at step 75, after Colab's
     24-hour runtime limit. GPU resume is not bitwise exact.
     \item One evaluation was continued on a new VM from saved per-step files (Fast batch-std seed~1).
@@ -717,8 +728,8 @@ Back to basics: Revisiting REINFORCE-style optimization for learning from human 
   \item \textbf{Configuration fingerprint.} Three of Siddharth's runs carry an extra cost-bookkeeping key,
   so their configuration hash differs from the notebook's.
   \item \textbf{Check-2 hardware.} Re-scores ran on mixed cards; differences are at most $8\times10^{-5}$.
-  \item \textbf{Check-4 authorship.} The 50 pairs were drafted by the Verifier's agent rather than by hand;
-  the deviation was accepted by Aniket.
+  \item \textbf{Check-4 authorship.} The 50 pairs were drafted and reviewed by the Verifier's agent. They
+  were not hand-made or read by Siddharth. The deviation was accepted by Aniket.
   \item \textbf{Comparison sets.} For the common-support rule and its fallback, each comparison set is the
   arms that its hypothesis compares (Verifier choice V1).
   \item \textbf{Training-side KL (KL2).} bf16 autocast dominates TRL's early KL. Disclosed, not changed.
