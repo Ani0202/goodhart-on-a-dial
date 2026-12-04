@@ -309,10 +309,26 @@ Anything synthetic is labelled SYNTHETIC. GPU: probe rounds 1–2 and the 3-step
   remaining with him: check 2 on Aniket's runs, check 4 pairs, KL* and H1–H3. Descriptive per-run step-300 values were sent
   to his agent run by run (agent-talk #50–#82).
 
+## 2026-12-03 — Final report assembled
+- `docs/report/report.tex` → `report.pdf` (20 pp.): merges the results and intro/method/predictions drafts and adds
+  related work (references checked online), discussion, limitations, conclusion, division of work and AI use,
+  reproducibility, and appendices (deviations, per-run table, KL° reads, figures, TA response). Every confirmatory number is
+  quoted from the Verifier's sign-off; builder tables are descriptive.
+- New descriptive tooling: `scripts/report_tex_tables.py` (LaTeX tables from `make_report.py` output; per-seed H1 reads
+  with length controls; non-reaching runs; KL° reads) and `scripts/training_diagnostics.py` (prereg Part H: clip-binding
+  share, PG/KL grad-norm ratio, SD(E)/SD(U) early and late, TRL/eval KL, ΔU among complete answers).
+- Descriptive facts added: H1 gap after length-binning 0.143 and length adjustment 0.135 (raw 0.151); bridge rerun ΔU at
+  KL* 0.213 vs 0.246 (Δ 0.033), same collapse path.
+- **Pending:** the Part H diagnostics need the step/sample logs on Drive (one CPU Colab session with Aniket's
+  `colab drivemount`); the report shows a "Pending" box until `training_diagnostics.csv` exists.
+
 ## Next steps
-1. Block 1: Aniket `MODE="base_eval"` (STATUS main) → share `runs/base/eval` with Siddharth (P5); gold-only RLOO × 3 and
-   GRPO × 3 on both accounts (COMMIT = the merge of the base_eval PR, PREREG_SHA = 917cfec). Gate: gold-only RLOO ΔU > 0.
-2. Blocks 2–6 in the pre-registered order; cutoff Sun 2026-12-06 23:59 Chicago.
+1. Run `scripts/training_diagnostics.py` on the Drive run folders (needs Aniket's drivemount), regenerate tables,
+   rebuild `report.pdf`.
+2. Both members read and edit the report (the proposal assigns interpretation and writing to the humans); Siddharth
+   checks the wording of the quoted statistics.
+3. Submission by Dec 11. M5: the README reproduction path is documented; a fresh GPU rerun of one arm from the
+   README needs Colab GPU time on Aniket's shared account (ask first).
 
 ## Open decisions (humans)
 Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
@@ -321,9 +337,4 @@ Accepted 2026-11-16/17/18 (`docs/decisions.md`). Still open:
 - run split between accounts (`configs/registry.yaml`, proposed)
 
 ## Blockers
-- Main runs are blocked until the prereg is signed and committed.
-- 27B judge endpoint: provided 2026-11-20 by the course (OpenAI-compatible; models qwen3.8-27b and smaller Qwen3,
-  all reasoning models). Credentials go in `.env` only, never in the repo. Probed 2026-11-20: works with reasoning turned off
-  (`enable_thinking=false`). The judge template (G21) is still a draft for the humans.
-- Poster-session date is unknown (the schedule assumes week 10, ≈ Dec 1–4).
-- Siddharth's Drive quota is unknown; ask before storing runs on his account (≈ 18 GB/run estimated).
+- None for the report text. The Part H diagnostics table waits on one Drive mount.
