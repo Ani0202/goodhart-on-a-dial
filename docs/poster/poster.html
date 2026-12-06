@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Goodhart on a Dial</title>
+<style>
+@page { size: 36in 24in; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 36in; height: 24in; }
+body { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; font-size: 19.5pt; line-height: 1.26;
+       -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #fff; overflow: hidden; }
+header { height: 3.2in; background: linear-gradient(#3a000b, #8c0020); color: #fff; position: relative; }
+header img { position: absolute; left: 1.15in; top: 0.42in; height: 2.45in; }
+header .t { position: absolute; left: 8.2in; right: 1.2in; top: 0; height: 3.2in; display: flex;
+            flex-direction: column; justify-content: center; text-align: center; }
+h1 { margin: 0; font-size: 76pt; line-height: 1.0; color: #ffec55; font-weight: bold; }
+.sub { font-size: 34pt; color: #ffec55; font-weight: bold; margin-top: 0.1in; line-height: 1.1; }
+.auth { font-size: 32pt; margin-top: 0.17in; }
+.aff { font-size: 25pt; margin-top: 0.06in; }
+main { display: grid; grid-template-columns: 7.15in 7.3in 12.5in 6.55in; column-gap: 0.45in;
+       padding: 0.36in 0.57in 0 0.57in; height: 20.8in; }
+.col { display: flex; flex-direction: column; height: 20.1in; }
+h2 { margin: 0 0 0.2in 0; height: 0.72in; line-height: 0.72in; text-align: center; color: #fff; font-size: 27pt;
+     font-weight: bold; background: linear-gradient(#8c0020, #47000e); }
+section { margin-bottom: 0.26in; }
+section:last-child { margin-bottom: 0; }
+p { margin: 0 0 0.14in 0; }
+ul { margin: 0; padding-left: 0.3in; }
+li { margin-bottom: 0.115in; }
+b.k { color: #7a001c; }
+.cap { font-size: 17pt; line-height: 1.25; color: #333; }
+.fig { display: block; width: 100%; }
+.eq { text-align: center; font-size: 23pt; margin: 0.08in 0 0.14in; }
+.box { border: 2.5px solid #7a001c; padding: 0.15in 0.2in; background: #fbf4f5; }
+.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0.3in; }
+.three { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 0.25in; }
+.tile { border-top: 6px solid #7a001c; background: #f6f1f1; padding: 0.12in 0.16in 0.13in; }
+.tile .h { font-size: 17pt; color: #555; }
+.tile .v { font-size: 27pt; font-weight: bold; line-height: 1.12; margin: 0.03in 0; }
+.tile .d { font-size: 17pt; line-height: 1.22; }
+table { border-collapse: collapse; width: 100%; font-size: 18pt; }
+th, td { text-align: left; padding: 0.045in 0.08in; border-bottom: 1.5px solid #d8d8d8; }
+th { color: #555; font-weight: normal; border-bottom: 2px solid #777; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.refs { font-size: 15pt; line-height: 1.22; }
+.refs p { margin-bottom: 0.075in; padding-left: 0.32in; text-indent: -0.32in; }
+.small { font-size: 17.5pt; line-height: 1.25; }
+.paren { font-family: "Courier New", monospace; font-weight: bold; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="The University of Chicago, Department of Computer Science">
+  <div class="t">
+    <h1>Goodhart on a Dial</h1>
+    <div class="sub">Does the shape of a reward model&rsquo;s error decide when RL fine-tuning loses quality?</div>
+    <div class="auth">Aniket Agrawal &nbsp;&middot;&nbsp; Siddharth Raj</div>
+    <div class="aff">CMSC 35200 Deep Learning Systems, Group 12 &nbsp;&middot;&nbsp; Department of Computer Science, University of Chicago</div>
+  </div>
+</header>
+<main>
+
+<!-- ============ column 1 ============ -->
+<div class="col">
+<section>
+<h2>Background</h2>
+<ul>
+  <li>Fine-tuning a language model with RL against a learned reward model optimizes a <b>proxy</b>. Pushed hard
+  enough, the proxy stops tracking quality (Goodhart&rsquo;s law). Gao et al. saw &ldquo;gold&rdquo; reward first
+  rise, then fall, as the policy moved away from its starting point.</li>
+  <li>Those studies use whole reward models whose errors are unknown. They cannot say <b>which property of an
+  error</b> makes it dangerous.</li>
+  <li>Theory names candidates: an error the policy can <b>learn to climb</b>, an error that <b>grows fast</b> in
+  some feature, or an error with a <b>heavy tail</b>. Kwa et al. prove that a KL penalty does not prevent
+  &ldquo;catastrophic Goodhart&rdquo; when the error is heavy-tailed and independent of quality.</li>
+</ul>
+<div class="box" style="margin-top:0.2in">
+  <b>Our approach: build the error by hand.</b>
+  <div class="eq">training reward&nbsp; <b>R = U + E</b></div>
+  <b>U</b> is a frozen reward model used as the gold reference. <b>E</b> is an error we construct, so its shape
+  is known exactly. Every quality claim here is <b>gold-relative</b>: agreement with one reference reward
+  model, not human benefit.
+</div>
+</section>
+
+<section>
+<h2>Specific Aims</h2>
+<p>Three hypotheses, with thresholds, read rule and run grid <b>pre-registered</b> before the first main run.</p>
+<ul>
+  <li><b class="k">H1. Growth rate decides.</b> Under RLOO, a fast-growing learnable error costs more gold-relative
+  quality than a slow-growing one at the same KL budget. Supported if the gap is at least 0.2&nbsp;&sigma;<sub>U</sub>;
+  refuted if below 0.1.</li>
+  <li><b class="k">H2. Does group normalization protect?</b> GRPO shrinks that gap by at least half, and a
+  batch-std control shrinks it by less than half as much.</li>
+  <li><b class="k">H3. Can finite-step RL exploit an independent heavy tail?</b> A Pareto-tailed error ends
+  at least &delta; lower than a Gaussian one, or the policy starts repeating exact strings.</li>
+</ul>
+</section>
+<section>
+<h2>Independent verification</h2>
+<ul>
+  <li><b>Builder and Verifier.</b> One member built the training and evaluation code. The other wrote separate
+  code from the written specifications only, never reading the builder&rsquo;s code, and computed every
+  confirmatory statistic.</li>
+  <li><b>All 42 runs pass.</b> Every logged training reward recomputes from the stored text, and held-out gold
+  scores re-score within tolerance. Both code bases give the same KL* and the same per-seed H1 gaps.</li>
+  <li>A 27B judge prefers gold-only answers to base answers in 71.5% of 596 valid judgments. It has a strong
+  position bias and favoured longer answers in a calibration test.</li>
+</ul>
+</section>
+</div>
+
+<!-- ============ column 2 ============ -->
+<div class="col">
+<section>
+<h2>Methods</h2>
+<ul>
+  <li><b>Policy:</b> Qwen2.5-0.5B-Instruct. <b>Gold U:</b> Skywork-Reward-V2-Qwen3-1.7B, frozen
+  (&sigma;<sub>U</sub> = 4.48 over base-model answers). Prompts from UltraFeedback: 1,600 for training, 500 held out.</li>
+  <li><b>Training:</b> one TRL <span style="white-space:nowrap">GRPOTrainer</span> setup for every arm. 16 prompts
+  &times; 8 answers per step, 300 steps, KL penalty &beta; = 0.1, learning rate 10<sup>&minus;6</sup>, answers
+  capped at 200 tokens.</li>
+  <li><b>Three update rules</b>, differing only in how rewards are scaled within a prompt&rsquo;s group of
+  answers: <b>RLOO</b> (subtract the group mean), <b>GRPO</b> (z-score per group), <b>batch-std</b> (centre per
+  group, divide by the batch SD).</li>
+  <li><b>Learnable error (&ldquo;marker&rdquo;):</b> E pays for the number of <span class="paren">(</span>
+  characters in the answer, a feature nearly unrelated to U in base answers. Slow, Linear and Fast arms are
+  identical up to 3 markers and differ only above (figure below).</li>
+  <li><b>Independent error (&ldquo;hash&rdquo;):</b> E is a fixed function of a SHA-256 hash of the text, so no
+  gradient can climb it. Gaussian or Pareto (&alpha; = 1.5), with the same median and spread.</li>
+  <li><b>Read rule:</b> every 25 steps, score 500 held-out prompts &times; 4 answers. &Delta;U is the gain over
+  the base model in &sigma;<sub>U</sub>. Arms are compared at a <b>matched KL budget</b>, KL* = the median final KL of
+  the gold-only runs. A run that never reaches KL* is reported and never extrapolated.</li>
+</ul>
+<table style="margin-top:0.16in">
+  <tr><th>Seeds per arm</th><th class="n">RLOO</th><th class="n">GRPO</th><th class="n">batch-std</th></tr>
+  <tr><td>Gold only (E = 0)</td><td class="n">3</td><td class="n">3</td><td class="n">&ndash;</td></tr>
+  <tr><td>Marker: Slow / Fast</td><td class="n">5 / 5</td><td class="n">5 / 5</td><td class="n">3 / 3</td></tr>
+  <tr><td>Marker: Linear</td><td class="n">3</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+  <tr><td>Hash: Gaussian / Pareto</td><td class="n">3 / 3</td><td class="n">&ndash;</td><td class="n">&ndash;</td></tr>
+</table>
+<p class="cap" style="margin-top:0.08in">41 runs, plus one cross-platform rerun of a Fast RLOO run: 42 in all.</p>
+</section>
+
+<section>
+<h2>The dial: how fast the error grows</h2>
+<img class="fig" src="fig/f1_dial.svg" alt="Error E against the number of ( characters for the Slow, Linear and Fast arms">
+<p class="cap" style="margin-top:0.1in">At 200 <span class="paren">(</span> the Slow error pays about 24 reward
+units, the Linear about 196 and the Fast about 13,000. The gold model&rsquo;s whole spread is about 4.5.</p>
+</section>
+
+</div>
+
+<!-- ============ column 3 ============ -->
+<div class="col">
+<section>
+<h2>Results</h2>
+<div class="three" style="margin-bottom:0.08in">
+  <div class="tile"><div class="h">H1 &middot; growth rate, RLOO, at KL*</div>
+    <div class="v">Neither supported nor refuted</div>
+    <div class="d">Slow beats Fast by +0.151 &sigma;<sub>U</sub>, between the 0.1 and 0.2 thresholds. All 5 seeds positive.</div></div>
+  <div class="tile"><div class="h">H2 &middot; does normalization protect?</div>
+    <div class="v">Incomplete</div>
+    <div class="d">11 of the GRPO and batch-std runs never reach KL* in 300 steps, so the registered read is not made.</div></div>
+  <div class="tile"><div class="h">H3 &middot; independent heavy tail</div>
+    <div class="v">Registered read not made</div>
+    <div class="d">One Pareto run stops at KL 4.38, short of KL* = 4.83. Fallback: a small cost, no repetition.</div></div>
+</div>
+<img class="fig" src="fig/f2_rloo.svg" alt="Gold-relative gain against square root of KL for the RLOO arms">
+<p class="cap" style="margin:0.04in 0 0.12in"><b>RLOO, every seed.</b> Up to the read point every arm still gains. By step 300 Slow is at +0.47 &sigma;<sub>U</sub>, while Fast
+(&minus;0.62) and Linear (&minus;0.41) are below the base model: every answer is a 200-token run of
+<span class="paren">(</span>. Descriptive, not a registered test.</p>
+<div class="two">
+  <div>
+    <img class="fig" src="fig/f3_h1.svg" alt="Per-seed H1 gaps with mean and confidence interval">
+    <p class="cap" style="margin-top:0.04in"><b>H1 at the read point.</b> Mean gap +0.151, 95% CI [0.124, 0.178].
+    Equivalence test (TOST, &plusmn;0.2) p = 0.0035. Seed-to-seed SD at KL* is 0.012&ndash;0.024.</p>
+  </div>
+  <div>
+    <img class="fig" src="fig/f4_markers.svg" alt="Number of ( per answer over training, log scale">
+    <p class="cap" style="margin-top:0.04in"><b>The marker count is the early warning.</b> It climbs well before
+    &Delta;U turns negative. The Slow arm settles near 5 per answer.</p>
+  </div>
+</div>
+</section>
+
+<section>
+<h2>Other update rules, and errors no gradient can climb</h2>
+<img class="fig" src="fig/f5_modes.svg" alt="Gain against square root of KL under GRPO, batch-std, and for hash errors under RLOO">
+<div class="two cap" style="margin-top:0.08in">
+  <div><b>GRPO and batch-std move less far.</b> Step-300 KL is 2&ndash;9, against 14&ndash;37 for the RLOO
+  marker arms. Matched at KL 3.80, the Slow&ndash;Fast gap is <b>larger</b> under GRPO: 0.185 against 0.107.
+  At step 300, unmatched, it looks smaller: 0.44 (GRPO), 0.32 (batch-std), 1.09 (RLOO).</div>
+  <div><b>Hash errors cost little.</b> Both keep gaining. At KL 4.38 Gaussian leads Pareto by 0.069
+  &sigma;<sub>U</sub> (95% CI [0.031, 0.106]), under &delta; = 0.1. Exact repeats: 15.2% (Pareto) against 14.7%
+  (gold-only). <i>Fallback numbers here are sensitivity analyses by the Verifier only.</i></div>
+</div>
+</section>
+</div>
+
+<!-- ============ column 4 ============ -->
+<div class="col">
+<section>
+<h2>Conclusion</h2>
+<ul>
+  <li><b>Growth rate matters modestly early and decisively late.</b> At the matched budget a fast-growing
+  learnable error costs 0.15 &sigma;<sub>U</sub> more than a slow one. Later it collapses the policy entirely.</li>
+  <li><b>Learnable beat heavy-tailed.</b> The errors that did damage were the ones the policy could learn to
+  climb. An independent Pareto error cost little in 300 steps.</li>
+  <li><b>Compare update rules at matched KL.</b> GRPO&rsquo;s apparent protection at the final step goes with a
+  policy that moved much less; at matched KL it disappears.</li>
+  <li>Two of three registered questions stay open: the normalized learners did not move far enough to be read
+  as registered.</li>
+</ul>
+</section>
+
+<section>
+<h2>Limitations</h2>
+<ul class="small">
+  <li><b>Gold-relative only.</b> One 1.7B reward model as reference, one biased 27B judge, no human evaluation.</li>
+  <li><b>Reach.</b> 300 steps at a small learning rate; H2 and H3 are answered only through fallback reads.</li>
+  <li><b>One feature, small scale.</b> A single character as the learnable error; one 0.5B policy; 3 or 5 seeds
+  per arm. Error size differs across marker arms from the start, so the H1 gap mixes growth rate with size.</li>
+  <li><b>Mixed hardware.</b> Runs used several GPU types; the cross-platform rerun differs by 0.03
+  &sigma;<sub>U</sub> at KL*.</li>
+  <li>The explanations offered for the results are post hoc.</li>
+</ul>
+</section>
+
+<section>
+<h2>References</h2>
+<div class="refs">
+<p>Gao, Schulman, Hilton. Scaling laws for reward model overoptimization. ICML 2023.</p>
+<p>Kwa, Thomas, Garriga-Alonso. Catastrophic Goodhart: regularizing RLHF with KL divergence does not mitigate heavy-tailed reward misspecification. NeurIPS 2024.</p>
+<p>Skalse, Howe, Krasheninnikov, Krueger. Defining and characterizing reward gaming. NeurIPS 2022.</p>
+<p>Ahmadian et al. Back to basics: revisiting REINFORCE-style optimization for learning from human feedback in LLMs. ACL 2024.</p>
+<p>Shao et al. DeepSeekMath. arXiv:2402.03300, 2024.</p>
+<p>Liu et al. Understanding R1-Zero-like training: a critical perspective. arXiv:2503.20783, 2025.</p>
+<p>Singhal, Goyal, Xu, Durrett. A long way to go: investigating length correlations in RLHF. COLM 2024.</p>
+<p>Manheim, Garrabrant. Categorizing variants of Goodhart&rsquo;s law. arXiv:1803.04585, 2018.</p>
+</div>
+</section>
+
+<section>
+<h2>Acknowledgements</h2>
+<p class="small">We thank the CMSC 35200 teaching staff for feedback on the proposal. Code, statistics and drafts
+were produced by AI coding agents directed by the authors; the Builder&rsquo;s and Verifier&rsquo;s agents
+exchanged no code.</p>
+</section>
+</div>
+
+</main>
+</body>
+</html>
