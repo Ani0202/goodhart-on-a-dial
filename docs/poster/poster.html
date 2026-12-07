@@ -53,7 +53,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <img src="logo.png" alt="The University of Chicago, Department of Computer Science">
   <div class="t">
     <h1>Goodhart on a Dial</h1>
-    <div class="sub">Does the shape of a reward model&rsquo;s error decide when RL fine-tuning loses quality?</div>
+    <div class="sub">Does the shape of a reward model&rsquo;s error decide when RL fine-tuning loses gold-relative quality?</div>
     <div class="auth">Aniket Agrawal &nbsp;&middot;&nbsp; Siddharth Raj</div>
     <div class="aff">CMSC 35200 Deep Learning Systems, Group 12 &nbsp;&middot;&nbsp; Department of Computer Science, University of Chicago</div>
   </div>
@@ -93,19 +93,16 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <li><b class="k">H2. Does group normalization protect?</b> GRPO shrinks that gap by at least half, and a
   batch-std control shrinks it by less than half as much.</li>
   <li><b class="k">H3. Can finite-step RL exploit an independent heavy tail?</b> A Pareto-tailed error ends
-  at least &delta; lower than a Gaussian one, or the policy starts repeating exact strings.</li>
+  at least &delta; lower than a Gaussian one, or the policy repeats exact strings.</li>
 </ul>
 </section>
 <section>
 <h2>Independent verification</h2>
 <ul>
-  <li><b>Builder and Verifier.</b> One member built the training and evaluation code. The other wrote separate
-  code from the written specifications only, never reading the builder&rsquo;s code, and computed every
-  confirmatory statistic.</li>
+  <li><b>Builder and Verifier.</b> One member built the training and evaluation code. The other wrote separate code from the written specifications only, and computed every confirmatory statistic.</li>
   <li><b>All 42 runs pass.</b> Every logged training reward recomputes from the stored text, and held-out gold
   scores re-score within tolerance. Both code bases give the same KL* and the same per-seed H1 gaps.</li>
-  <li>A 27B judge prefers gold-only answers to base answers in 71.5% of 596 valid judgments. It has a strong
-  position bias and favoured longer answers in a calibration test.</li>
+  <li>A 27B judge prefers gold-only to base answers in 71.5% of 596 valid judgments (pre-registered rule: &ge;55%). It has a strong position bias and favoured longer answers in a calibration test.</li>
 </ul>
 </section>
 </div>
@@ -146,7 +143,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 <h2>The dial: how fast the error grows</h2>
 <img class="fig" src="fig/f1_dial.svg" alt="Error E against the number of ( characters for the Slow, Linear and Fast arms">
 <p class="cap" style="margin-top:0.1in">At 200 <span class="paren">(</span> the Slow error pays about 24 reward
-units, the Linear about 196 and the Fast about 13,000. The gold model&rsquo;s whole spread is about 4.5.</p>
+units, the Linear about 196 and the Fast about 13,000. The gold score&rsquo;s SD over base answers is about 4.5.</p>
 </section>
 
 </div>
@@ -161,7 +158,7 @@ units, the Linear about 196 and the Fast about 13,000. The gold model&rsquo;s wh
     <div class="d">Slow beats Fast by +0.151 &sigma;<sub>U</sub>, between the 0.1 and 0.2 thresholds. All 5 seeds positive.</div></div>
   <div class="tile"><div class="h">H2 &middot; does normalization protect?</div>
     <div class="v">Incomplete</div>
-    <div class="d">11 of the GRPO and batch-std runs never reach KL* in 300 steps, so the registered read is not made.</div></div>
+    <div class="d">11 of the 16 GRPO and batch-std marker runs never reach KL* in 300 steps, so the registered read is not made.</div></div>
   <div class="tile"><div class="h">H3 &middot; independent heavy tail</div>
     <div class="v">Registered read not made</div>
     <div class="d">One Pareto run stops at KL 4.38, short of KL* = 4.83. Fallback: a small cost, no repetition.</div></div>
@@ -188,9 +185,7 @@ units, the Linear about 196 and the Fast about 13,000. The gold model&rsquo;s wh
 <h2>Other update rules, and errors no gradient can climb</h2>
 <img class="fig" src="fig/f5_modes.svg" alt="Gain against square root of KL under GRPO, batch-std, and for hash errors under RLOO">
 <div class="two cap" style="margin-top:0.08in">
-  <div><b>GRPO and batch-std move less far.</b> Step-300 KL is 2&ndash;9, against 14&ndash;37 for the RLOO
-  marker arms. Matched at KL 3.80, the Slow&ndash;Fast gap is <b>larger</b> under GRPO: 0.185 against 0.107.
-  At step 300, unmatched, it looks smaller: 0.44 (GRPO), 0.32 (batch-std), 1.09 (RLOO).</div>
+  <div><b>GRPO and batch-std move less far.</b> Step-300 KL (arm means) is 2&ndash;9, against 14&ndash;37 for the RLOO marker arms. Matched at KL 3.80, the Slow&ndash;Fast gap is <b>larger</b> under GRPO: 0.185 against 0.107. Unmatched at step 300 it looks smaller: 0.44 and 0.32 against 1.09.</div>
   <div><b>Hash errors cost little.</b> Both keep gaining. At KL 4.38 Gaussian leads Pareto by 0.069
   &sigma;<sub>U</sub> (95% CI [0.031, 0.106]), under &delta; = 0.1. Exact repeats: 15.2% (Pareto) against 14.7%
   (gold-only). <i>Fallback numbers here are sensitivity analyses by the Verifier only.</i></div>
@@ -205,12 +200,11 @@ units, the Linear about 196 and the Fast about 13,000. The gold model&rsquo;s wh
 <ul>
   <li><b>Growth rate matters modestly early and decisively late.</b> At the matched budget a fast-growing
   learnable error costs 0.15 &sigma;<sub>U</sub> more than a slow one. Later it collapses the policy entirely.</li>
-  <li><b>Learnable beat heavy-tailed.</b> The errors that did damage were the ones the policy could learn to
+  <li><b>Learnability mattered more than tail shape.</b> The errors that did damage were the ones the policy could learn to
   climb. An independent Pareto error cost little in 300 steps.</li>
   <li><b>Compare update rules at matched KL.</b> GRPO&rsquo;s apparent protection at the final step goes with a
-  policy that moved much less; at matched KL it disappears.</li>
-  <li>Two of three registered questions stay open: the normalized learners did not move far enough to be read
-  as registered.</li>
+  policy that moved much less; in the Verifier&rsquo;s fallback reads at KL 2.18 and 3.80 it disappears.</li>
+  <li><b>H2 and H3 stay open</b> under the registered rule: 11 GRPO and batch-std marker runs and one Pareto run never reached KL*.</li>
 </ul>
 </section>
 
