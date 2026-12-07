@@ -38,7 +38,7 @@ $R = U + E$, where $U$ is a frozen 1.7B reward model used as the gold reference 
 construct. Two error families are compared at a matched KL budget to the base policy. The \emph{learnable} family pays for the
 count of an innocuous character (\paren) and differs between arms only above the base model's 90th percentile,
 where it grows as $\sqrt{x}$, $x$ or $x^2$. The \emph{independent} family is a hash of the text with a Gaussian
-or a Pareto tail. We ran 42 pre-registered runs plus one cross-platform rerun under three advantage
+or a Pareto tail. We ran 42 pre-registered runs (one a cross-platform rerun) under three advantage
 normalizations (RLOO, GRPO and a batch-std control). An independent Verifier recomputed every training reward from stored text and
 re-scored the evaluation gold scores. Under RLOO at the registered read point ($\KLs = 4.83$ nats), the
 Slow-minus-Fast gap is $+0.151\,\sU$ (95\% CI $[0.124, 0.178]$). That lies between the pre-registered
@@ -266,7 +266,7 @@ as gold-relative only.
 \section{Results}\label{sec:results}
 
 \subsection{What ran, and integrity}
-All 42 registered runs and the bridge rerun finished before the pre-registered cutoff.
+All 42 registered runs, including the bridge rerun, finished before the pre-registered cutoff.
 \begin{itemize}
   \item \textbf{Platforms:} Aniket's 21 runs used Colab L4 GPUs. Siddharth's 21 used Modal L4 (6) and the
   TTIC cluster (15: L40S, RTX 6000 Ada, RTX A6000), a disclosed amendment.

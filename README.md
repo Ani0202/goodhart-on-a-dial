@@ -22,7 +22,7 @@ base p90, vs. hash-based independent error with Gaussian/Pareto tails) decide ho
 - Verifier handoff: [`docs/for_siddharth.md`](docs/for_siddharth.md). Colab operator guide: [`docs/colab.md`](docs/colab.md).
 
 ## Results in one paragraph
-42 pre-registered runs (+1 bridge rerun) finished; every reward and gold score was recomputed by the Verifier.
+42 pre-registered runs (41 plus one cross-platform bridge rerun) finished; every reward and gold score was recomputed by the Verifier.
 At the registered read point KL\* = 4.83 nats, the H1 gap Slow − Fast under RLOO is +0.151 σ_U
 (Verifier: 95 % CI [0.124, 0.178]) → **neither supported nor refuted**. H2 and H3 primary reads were not made
 (GRPO, batch-std and one Pareto run never reach KL\*); fallbacks are sensitivity analyses. Descriptively,
