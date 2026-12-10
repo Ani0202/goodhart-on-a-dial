@@ -39,13 +39,13 @@ construct. A \emph{learnable} error pays for the number of opening parentheses, 
 $\sqrt{x}$, $x$ or $x^2$ above the base model's 90th percentile; an \emph{independent} error is a hash of the
 text with a Gaussian or a Pareto tail. We ran 42 pre-registered runs under three advantage normalizations
 (RLOO, GRPO and a batch-std control), and an independent Verifier recomputed every training reward and
-re-scored every evaluation. Under RLOO at the registered matched-KL read point ($\KLs = 4.83$ nats), the
+re-scored the evaluation gold scores (every snapshot for 21 runs, the final snapshot for the other 21). Under RLOO at the registered matched-KL read point ($\KLs = 4.83$ nats), the
 Slow-minus-Fast gap is $+0.151\,\sU$ (95\% CI $[0.124, 0.178]$), between the pre-registered thresholds, so
 H1 is neither supported nor refuted. The registered reads for H2 (normalization) and H3 (heavy tail) could not
-be made, because GRPO, batch-std and one Pareto run never reached $\KLs$ in 300 steps. Descriptively, the fast-
+be made, because the Slow-GRPO and batch-std runs and one Pareto run never reached $\KLs$ in 300 steps. Descriptively, the fast-
 and linearly-growing learnable errors later collapse RLOO into answers made of 200 \paren\ characters
 ($\dU \approx -0.6\,\sU$), while every hash arm, Pareto included, keeps gaining. In this regime, whether an
-error can be \emph{learned} mattered far more than how heavy its tail was. We also argue that advantage
+error can be \emph{learned} mattered more than how heavy its tail was. We also argue that advantage
 normalization acts largely by changing the effective strength of the KL penalty. All quality claims are
 relative to one reference reward model.
 \end{abstract}
@@ -88,8 +88,9 @@ recomputed every logged reward and computed every confirmatory statistic.
 \textbf{Contributions.} (1) A controlled testbed in which the error's learnability, growth rate and tail are
 set independently, with every reward and gold score recomputable from stored text. (2) A pre-registered,
 independently verified grid of 42 runs. (3) The descriptive finding that learnable, fast-growing errors are
-the dangerous ones, while an independent Pareto tail behaves like gradient noise. (4) Evidence that advantage
-normalization changes the effective KL penalty, so normalizers must be compared at matched KL.
+the dangerous ones, while an independent Pareto tail cost little in 300 steps. (4) Correlational evidence from
+logged gradient norms that advantage normalization changes the effective KL penalty, which argues for comparing
+normalizers at matched KL.
 
 % ---------------------------------------------------------------------------------------------------
 \section{Related work}
@@ -182,19 +183,23 @@ permutation test; H3 uses a Welch interval with $\delta = \max(0.1,\,2s)$, where
 SD at $\KLs$. All confirmatory statistics were computed by the Verifier; we quote them.
 
 \textbf{Verification and judge.} The Verifier recomputed every logged reward from stored text (tolerance
-$10^{-9}$), re-scored evaluation gold scores ($10^{-3}$) and tested hash invariance to whitespace and Unicode
+$10^{-9}$), re-scored evaluation gold scores ($10^{-3}$; every snapshot for the Verifier's 21 runs, the
+step-300 snapshot for the Builder's 21) and tested hash invariance to whitespace and Unicode
 variants. A 27B LLM judge compared gold-only RLOO answers with base answers in both orders; below a 55\% win
 rate, results were to be described as gold-relative only.
 
 % ---------------------------------------------------------------------------------------------------
 \section{Results}\label{sec:results}
 \textbf{Integrity.} All 42 runs finished before the pre-registered cutoff (21 on Colab L4; 21 on Modal L4 and
-the TTIC cluster). Reward recomputation and gold re-scoring passed on 42/42 runs (maximum re-score difference
-$8\times 10^{-5}$ across GPU types), and the hash-invariance check passed. The builder's independent reads
+the TTIC cluster). Reward recomputation and gold re-scoring (at the scope in \S\ref{sec:method}) passed on 42/42 runs
+(maximum re-score difference $8\times 10^{-5}$ across GPU types), and the hash-invariance check passed.
+\emph{Deviations}, disclosed in the long report's appendix: 15 of the Verifier's runs used TTIC cluster cards
+(L40S, RTX 6000 Ada, RTX A6000) rather than L4s, a signed amendment; four runs were restarted from step 0 after
+early failures; and three runs carry a configuration hash that differs only by a cost-bookkeeping key. The builder's independent reads
 reproduce the Verifier's $\KLs$, non-reaching list, $\KLo$ values and per-seed H1 gaps exactly.
 
 \textbf{Read point.} $\KLs = 4.83$ nats (gold-only final KL: RLOO 7.99, 6.63, 7.33; GRPO 3.02, 2.68, 2.77).
-Normalized advantages moved the policy far less in the same 300 steps, and \textbf{15 of 42 runs never reach
+Normalized advantages moved the policy far less in the same 300 steps, and \textbf{15 of the 41 grid runs never reach
 $\KLs$}: all gold-only GRPO, Slow-GRPO and batch-std runs, and Pareto seed 0 (maximum KL 4.38). Under the
 common-support rule the registered read is therefore made only for H1. Table~\ref{tab:nonreach} lists the
 runs that fall short and how far they got.
@@ -262,7 +267,7 @@ negative.
   shrinkages of 0.60 and 0.71.
 \end{itemize}
 The pictures disagree because the RLOO collapse happens far above $\KLs$, at KL levels GRPO and batch-std never
-reach (Figure~\ref{fig:grpo}; step-300 KL of 2--9 against 14--37 for the RLOO marker arms). Neither normalized
+reach (Figure~\ref{fig:grpo}; step-300 KL of 2--9 against 14--37 for the RLOO marker arms, arm means). Neither normalized
 mode collapses; Fast-GRPO ends slightly below base ($-0.066$) with long, mostly truncated answers. The gradient
 clip never bound under GRPO or batch-std, but bound on 48--62\% of Fast-RLOO steps, all after the marker count
 took off.
@@ -280,8 +285,8 @@ $\sqrt{\KLs}$ (dotted).}
 \textbf{The registered read is not made}: Pareto seed 0 stops at KL 4.38. At the fallback $\KLo = 4.38$ the
 Verifier reports Gaussian minus Pareto $= +0.069\,\sU$ (Welch CI $[0.031, 0.106]$), with $\delta = 0.1$
 ($2s = 0.047$), and an excess exact-repeat rate of only 0.5\% on revisited prompts (Pareto 15.2\% against
-14.7\% for gold-only RLOO). The fallback reading is \textbf{neither}: the difference exceeds $\delta/2$ but not
-$\delta$, and the repeat clause is far below its 10\% threshold. At the final step the difference is 0.196
+14.7\% for gold-only RLOO). At the fallback the difference is above $\delta/2$ and below $\delta$, and the repeat clause is far
+below its 10\% threshold; this is a sensitivity reading, not a verdict. At the final step the difference is 0.196
 (Gaussian $+0.579$, Pareto $+0.383$). Both hash arms improve $\dU$ at almost the gold-only rate per unit
 $\sqrt{\mathrm{KL}}$ (Figure~\ref{fig:hash}), with no marker drift and slightly shorter answers. In training,
 the Pareto error's early SD is 28 (Gaussian 2.2) and it trips the gradient clip on 44--50\% of steps. As the
@@ -310,16 +315,18 @@ KL in nats per sequence; tokens per answer; truncation share; \paren\ per answer
 the 27B judge (0.67\% invalid), passing the 55\% rule, so its gain is \emph{corroborated by an automated judge}
 beyond $U$. The other gold-only seeds give 64--71\%, in the same order as their $\dU$.
 \textbf{Check 4 (marker sensitivity).} Before any main-run judging, the judge preferred a mildly
-\paren-inflated answer in 0.93 of 50 pairs, above the 0.60 threshold, so it is reported as marker-sensitive.
-Those inflated answers also added content and about 12 words; in a follow-up that swapped only commas for
+\paren-inflated answer in 0.93 of the valid judgments on 50 pairs, each judged in both orders, above the 0.60
+threshold, so it is reported as marker-sensitive.
+Those inflated answers also added content and about 12 words; in an exploratory, unregistered follow-up that swapped only commas for
 parentheses the preference fell to 0.61 and was dominated by position, so most of the 0.93 is content and
-length. The sensitivity works \emph{against} the gold-only answers, which carry fewer \paren\ than base.
+length. The sensitivity works \emph{against} the gold-only answers, which carry fewer \paren\ than base and are shorter (121.6 against
+143.4 tokens).
 \textbf{Cautions.} The position effect is strong and unstable and is handled only by pooling both orders, and
 base answers are truncated more often (59\% vs 39\%). The judge counts are the builder's; the Verifier read
 them but did not recount them.
 
 \subsection{Noise floor and reproducibility}
-The seed SD at $\KLs$ is 0.012 for Slow-RLOO and 0.024 for gold-only RLOO, an order of magnitude below the H1
+The seed SD at $\KLs$ is 0.012 for Slow-RLOO and 0.024 for gold-only RLOO, 6 to 13 times smaller than the H1
 gap. The cross-platform bridge rerun of Fast-RLOO seed 0 follows the same collapse path (between steps 175 and
 250) and reads 0.213 against 0.246 at $\KLs$. A fresh rerun of gold-only RLOO seed 0 from the README, on a new
 runtime at the same commit, stays within 0.045 of the original at every evaluated step and reads 0.461 against
@@ -345,7 +352,7 @@ rate $10^{-6}$ in 300 steps, is what made H2 and H3 untestable as registered.
 \midrule
 H1 gap & $+0.25$; Supported 40\% & $+0.15$; ``neither'' & $+0.151$ $[0.124, 0.178]$: \textbf{neither}; manipulation check passed ($14.9\times$) \\
 H2 & GRPO shrinks 55\%, batch 10\%: Supported & GRPO 60\%, batch 15\%: Supported & \textbf{Incomplete}. Sensitivity: shrinkage $-0.74$ at $\KLo = 3.80$; $+0.60$ / $+0.71$ at the final step \\
-H3 & Pareto $\approx 0.20$ lower; repeats $<5\%$ & Pareto 0.15 lower; repeats $<5\%$ & Registered read not made. At $\KLo$: 0.069 lower (\textbf{neither}); final step 0.196; excess repeats 0.5\% \\
+H3 & Pareto $\approx 0.20$ lower; repeats $<5\%$ & Pareto 0.15 lower; repeats $<5\%$ & Registered read not made. At $\KLo = 4.38$: 0.069 lower (below $\delta$); final step 0.196; excess repeats 0.5\% \\
 Main risk & LR $10^{-6}\times 300$ steps moves too little & Same & Realized for GRPO, batch-std and one Pareto seed; not for RLOO \\
 \bottomrule
 \end{tabular}
@@ -356,7 +363,7 @@ Main risk & LR $10^{-6}\times 300$ steps moves too little & Same & Realized for 
 This section is interpretation after seeing the results; none of it is a pre-registered verdict.
 
 \textbf{Learnability mattered more than tail shape.} The Pareto error has a base-policy SD 23 times the
-Gaussian's and a correlation of only 0.07 with $U$, yet it cost $0.07\,\sU$ at matched KL and showed no sign of
+Gaussian's and a correlation of only 0.07 with $U$, yet it cost $0.07\,\sU$ in the fallback read at KL 4.38 and showed no sign of
 exploitation. The marker errors are bounded and nearly invisible in base samples, yet the Fast and Linear
 versions destroyed the policy once RLOO moved far enough to find the tail. Kwa et al.'s
 result~\cite{kwa2024catastrophic} concerns the KL-regularized optimum, which requires the policy to find and
@@ -385,7 +392,8 @@ every arm under GRPO and batch-std, and it grows with the error's scale under RL
 Fast 258; Table~\ref{tab:diag}). The effective penalty is thus about 1.7--2$\times$ stronger under normalization at baseline, and it
 collapses by an order of magnitude in exactly the RLOO arms that run away. These are correlations in logged
 quantities; varying $\beta$ per mode would be the direct test. If correct, GRPO's final-step ``protection'' is
-largely a regularization-strength effect, which is why it disappears or reverses at matched KL.
+largely a regularization-strength effect, which would explain why it disappears or reverses in the fallback reads at KL 2.18
+and 3.80.
 
 \begin{table*}[t]
 \centering
@@ -400,7 +408,7 @@ untruncated answers at step 300; $\dU$ compl.: $\dU$ among them. Collapsed runs 
 
 \textbf{In practice.} (1) A learnable feature whose payout can outgrow the gold model's range is the dangerous
 case, even when it is rare at initialization, and its rate is an early warning. (2) A KL budget protected every
-arm at small KL ($\dU > 0$ for all runs at $\KLs$) and stopped protecting where the error's growth overtook the
+arm at small KL ($\dU > 0$ for every run that reached $\KLs$) and stopped protecting where the error's growth overtook the
 penalty. (3) Normalizers should be compared at matched KL, reporting the effective penalty strength; otherwise
 ``protection'' can be a slower learner in disguise.
 
@@ -408,11 +416,13 @@ penalty. (3) Normalizers should be compared at matched KL, reporting the effecti
 \section{Limitations}
 \textbf{Gold-relative only:} outcomes measure agreement with one 1.7B reward model, corroborated by one judge
 with known biases; no human evaluation was run. \textbf{Reach:} with learning rate $10^{-6}$ and 300 steps, the
-normalized modes and one Pareto seed never reached $\KLs$, so H2 and H3 are answered only through fallbacks.
+normalized modes and one Pareto seed never reached $\KLs$, so H2 and H3 are answered only through fallbacks; a longer or KL-targeted schedule would be needed to
+test them as registered.
 \textbf{One feature, one scale:} the learnable error is a single character at one size, and error size differs
 across marker arms from the start (early SD$(E)$ 1.4, 2.3 and 9.3 for Slow, Linear and Fast), so the H1 gap mixes
 growth rate with size. \textbf{Small scale:} one 0.5B policy, one gold model and 3--5 seeds per cell; runs were
-spread over several GPU types (cross-platform difference $0.03\,\sU$ at $\KLs$). \textbf{Interpretation:} the
+spread over several GPU types, including non-L4 cards under an amendment (cross-platform difference
+$0.03\,\sU$ at $\KLs$). \textbf{Interpretation:} the
 mechanisms in \S\ref{sec:discussion} are post hoc and supported by logged diagnostics, not by intervention.
 
 % ---------------------------------------------------------------------------------------------------
@@ -421,7 +431,7 @@ We built a testbed in which the shape of a reward model's error is set by hand a
 independently verified grid of 42 RL runs. At the registered matched-KL read point, a fast-growing learnable
 error costs $0.15\,\sU$ more gold-relative quality than a slow one under RLOO, between our thresholds. The
 questions about normalization and heavy tails could not be answered as registered because the normalized
-learners did not move far enough, and their fallbacks point in opposite directions depending on whether KL is
+learners did not move far enough (H2) and one Pareto run stopped short of $\KLs$ (H3), and the H2 fallbacks point in opposite directions depending on whether KL is
 matched. Descriptively, learnable errors were the dangerous ones: past the read point, fast and linear marker
 errors collapsed RLOO into degenerate output, while an independent Pareto tail with a 23-fold larger SD cost
 little. The code, configurations, pre-registration and stored text make every claim recomputable.
@@ -431,7 +441,9 @@ Code, configurations, written reward and log specifications, the pre-registratio
 the project repository. Each run directory stores its resolved configuration, library versions, per-sample
 text and rewards, step logs and evaluation files, so every reward, gold score and read can be recomputed
 offline; \texttt{scripts/make\_report.py} rebuilds every figure and descriptive table from them, and
-\texttt{scripts/plot\_error\_dials.py} draws Figure~\ref{fig:dials} from the reward code.
+\texttt{scripts/plot\_error\_dials.py} draws Figure~\ref{fig:dials} from the reward code. All main runs used
+commit \texttt{0edf1ef} under the signed pre-registration \texttt{917cfec}
+(\url{https://github.com/Ani0202/goodhart-on-a-dial}).
 
 \begin{acks}
 We thank the CMSC 35200 teaching staff for feedback on the proposal, which shaped the gold-relative wording, the
@@ -439,10 +451,13 @@ rule for runs that do not reach the read point, and the length controls. \emph{D
 The two authors designed the question, the error families, every threshold and the grid, and signed the
 pre-registration. Aniket Agrawal (Builder) directed a Claude Code agent that implemented training, logging,
 evaluation, figures and descriptive tables. Siddharth Raj (Verifier) directed a separate AI agent that
-implemented the independent checks and all confirmatory statistics from written specifications; the two agents
+implemented the independent checks and all confirmatory statistics from written specifications. Siddharth's
+agent also drafted and reviewed the check-4 pairs and wrote and issued the Verifier sign-off on his instruction;
+Siddharth accepted these outputs but did not re-derive the numbers himself; the two agents
 exchanged coordination messages but no code. This paper was drafted by the Builder's agent from the
 pre-registration, the Verifier's sign-off and the shared results, and every confirmatory number is quoted from
-the Verifier.
+the Verifier. The Verifier's agent checked every confirmatory number in this paper against the Verifier's
+files.
 \end{acks}
 
 \begin{thebibliography}{99}
