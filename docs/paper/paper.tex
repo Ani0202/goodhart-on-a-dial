@@ -61,7 +61,7 @@ normalizers should be compared at matched KL. All quality claims are relative to
 \section{Introduction}
 \subsection{Background}
 Large language models are aligned by reinforcement learning against a learned reward model (RLHF), and the
-same machinery now drives most post-training of reasoning and chat models. A reward model is only a proxy for
+same machinery is widely used in post-training. A reward model is only a proxy for
 what we want. Goodhart's law~\cite{goodhart1975} says that a measure optimized hard enough stops tracking its
 target, and the RLHF literature has made this concrete: Gao et al.~\cite{gao2023scaling} trained policies
 against proxy reward models and scored them with a larger ``gold'' model, and gold reward first rose and then
@@ -75,8 +75,8 @@ Over-optimization studies optimize \emph{whole} reward models, whose errors are 
 \emph{which property of an error} makes it dangerous. Theory names candidates: an error the policy can learn to
 climb~\cite{skalse2022defining}, one that grows fast in some feature, or one with a heavy tail.
 Kwa et al.~\cite{kwa2024catastrophic} prove that a KL penalty does not prevent ``catastrophic Goodhart'' when
-the error is heavy-tailed and independent of utility, but with little evidence from finite LLM training. And it
-is untested whether GRPO's per-group normalization, which bounds the advantage scale, protects against reward
+the error is heavy-tailed and independent of utility, but with little evidence from finite LLM training. To our
+knowledge it is untested whether GRPO's per-group normalization, which bounds the advantage scale, protects against reward
 hacking or merely changes how far the policy moves. These questions matter in practice: they decide which
 reward-model flaws an auditor should look for, and which normalizer and KL budget a practitioner should trust.
 
@@ -152,7 +152,7 @@ prompts, seeds, step budget and hyperparameters:
   \item \textbf{Gaussian} hash is the baseline for \textbf{Pareto} (H3): same median and MAD, different tail.
 \end{itemize}
 Comparisons are made at a matched KL to the base policy rather than at a matched step, because arms and
-normalizers move at very different speeds; matching KL compares them at the same optimization budget.
+normalizers move at very different speeds; matching KL compares them at the same distance from the base policy.
 
 \subsection{Data}
 Prompts come from UltraFeedback~\cite{cui2024ultrafeedback} (binarized, pinned revision). Prompts longer than
@@ -234,7 +234,7 @@ judge compared gold-only RLOO answers with base answers in both orders; below a 
 be described as gold-relative only.
 
 \subsection{Software and hardware}
-\textbf{Software.} Python 3.12--3.13, PyTorch 2.14.0 with CUDA 13.0,
+\textbf{Software.} Python 3.13, PyTorch 2.14.0 with CUDA 13.0,
 Transformers 5.20.2, TRL 1.18.0, vLLM 0.33.0~\cite{kwon2023vllm} and Accelerate 1.15.0, pinned by lock files.
 Customizations are thin wrappers around TRL: a reward function that returns $U + E$ and logs both parts, the
 leave-one-out rescaling above, fp32 evaluation of $U$ and KL, and checkpoint/resume to persistent storage.
@@ -379,13 +379,13 @@ negligible next to seed noise, though it is small next to the H1 gap.
 \subsection{Systems metrics}\label{sec:systems}
 Table~\ref{tab:systems} gives observed timings. A training step (128 completions of up to 200 tokens, gold
 scoring, the reference pass for KL, and the update) took about 24\,s on a Colab L4 and 22\,s on a Modal L4: about
-2\,h per 300-step run, or 5--6 completions per second. The 48\,GB cluster cards were 2--4 times faster, so wall
+2\,h per 300-step run, or 5--6 completions per second. The 48\,GB cluster cards were 1.9 to 3.4 times faster per training step than the Modal L4, so wall
 times are not comparable across platforms, and training time barely depended on the arm. Evaluating one
 checkpoint (2{,}000 samples) took about 10\,min on an L4, mostly fp32 gold scoring, so with 12 snapshots per run
 evaluation cost as much GPU time as training. Memory bound the design on the 24\,GB L4: colocating vLLM, the
 policy with fp32 master weights, the reference model and the 1.7B gold model needed micro-batch 8 and a 20\%
 vLLM share (peak 19.8\,GiB; micro-batch 16 ran out of memory). \emph{Total compute:} the Verifier's records give
-29.0\,h of training and 39.4\,h of evaluation for his 21 runs (about 68 GPU-hours). For the Builder's 21 Colab
+29.0\,h of training sessions (wall time, including start-up) and 39.4\,h of evaluation for his 21 runs (about 68 GPU-hours). For the Builder's 21 Colab
 runs we \emph{estimate} about 85 L4-hours (about 165 Colab units at the observed 1.94 units/h) from the logged
 per-run times. The grid used roughly 150 GPU-hours, excluding the pilot, failed attempts, re-scoring and the
 judge; the TTIC time was not billed, and no dollar cost was recorded for Modal.
@@ -395,7 +395,8 @@ judge; the TTIC time was not billed, and no dollar cost was recorded for Modal.
 \caption{Observed per-run timings by platform (one GPU per run). Training: hours for 300 steps (median, with
 range) and median seconds per step. Eval: median seconds per checkpoint for generation and gold scoring.
 Builder: TRL training-loop time from launch logs (10 runs with complete logs). Verifier: session wall time and
-per-step log timestamps.}
+per-step log timestamps. Eval columns are grouped by the run's training platform; the eval log records the
+device only as \texttt{cuda}, so the card is inferred.}
 \label{tab:systems}
 \small
 \begin{tabular}{lrrrr}
@@ -461,19 +462,18 @@ overtook the penalty. (3) Normalizers should be compared at matched KL, reportin
 strength; otherwise ``protection'' can be a slower learner in disguise.
 
 \subsection{Comparison with existing work}
-Our marker arms reproduce the rise-then-fall of gold reward against $\sqrt{\mathrm{KL}}$ reported by Gao
-et al.~\cite{gao2023scaling}, but with a known cause: the fall begins where the constructed error starts to
-outgrow $U$, and its severity is set by the growth rate. Like them, we find the KL penalty acts more like a
+Our Fast and Linear marker arms under RLOO reproduce the rise-then-fall of gold reward against $\sqrt{\mathrm{KL}}$ reported by Gao
+et al.~\cite{gao2023scaling}, and here the fall is consistent with the constructed error outgrowing $U$. Like them, we find the KL penalty acts more like a
 budget than a cure: it kept every run beneficial at small KL, but not where the error's growth overtook it.
 Kwa et al.'s result~\cite{kwa2024catastrophic} concerns the KL-regularized \emph{optimum}, which requires the
 policy to find and concentrate on rare high-error outputs. With a hash error the only route is to memorize
-lucky strings, and with about three visits per prompt that did not happen. Our null result for the Pareto arm
-therefore does not contradict the theorem; it suggests its danger needs far more optimization, or a heavy-tailed
+lucky strings, and with about three visits per prompt that did not happen. That the Pareto arm showed no excess repetition
+and only a small cost in the fallback read therefore does not contradict the theorem; it suggests its danger needs far more optimization, or a heavy-tailed
 error that is correlated with learnable features. On normalization, Dr.~GRPO~\cite{liu2025understanding} and
 REINFORCE++~\cite{hu2025reinforcepp} study the bias and stability of std scaling; we add that std scaling also
 changes the balance between the policy gradient and a fixed KL term, a confound for any comparison of
 normalizers at a fixed step count. Finally, consistent with Singhal et al.~\cite{singhal2023long}, length moves
-with reward, so we report length-controlled reads throughout; the H1 gap and the collapse both survive them.
+with reward, so we report length-controlled reads throughout; the H1 gap and the Fast collapse both survive them.
 
 \subsection{Limitations}
 \textbf{Gold-relative only:} outcomes measure agreement with one 1.7B reward model, corroborated by one judge
@@ -509,11 +509,11 @@ Both authors designed the research question, the two error families, every thres
 signed the pre-registration. \textbf{Aniket Agrawal} (Builder) owned Tier 1 (H1, H2): he directed the
 implementation of the reward wrapper, training, logging, checkpointing, evaluation, figures and descriptive
 tables; ran the 21 Builder runs on Colab; decided the implementation and Tier-1 choices recorded in the
-project's decision log; and directed the writing of this paper. \textbf{Siddharth Raj} (Verifier) owned Tiers 2--3 (H3): he chose the hash-error input, constants and
-duplicate rule; ran the 21 Verifier runs
+project's decision log; and directed the writing of this paper. \textbf{Siddharth Raj} (Verifier) owned Tiers 2--3 (the batch-std control and H3): he chose the batch-std definition, the
+hash-error input and constants and the duplicate rule; ran the 21 Verifier runs
 on Modal and the TTIC cluster; directed the independent reimplementation of the rewards, verification checks
 1--4 and all confirmatory statistics, written without seeing the Builder's code; issued the Verifier sign-off;
-and made the poster.
+and directed the poster.
 
 % ---------------------------------------------------------------------------------------------------
 \section{AI use statement}
@@ -522,11 +522,14 @@ Claude Code agent that implemented training, logging, evaluation, figures and de
 this paper from the pre-registration, the Verifier's sign-off and the shared results. Siddharth directed a
 separate AI agent that implemented the independent checks and all confirmatory statistics from written
 specifications. Siddharth's agent also drafted and reviewed the check-4 pairs and wrote and issued the Verifier
-sign-off on his instruction; Siddharth accepted these outputs but did not re-derive the numbers himself. The two
+sign-off on his instruction; Siddharth accepted these outputs but did not re-derive the numbers himself. His agent also launched and
+monitored his 21 runs, built the poster, and reviewed the report and this paper on his behalf. From 3 December
+Siddharth delegated routine Verifier decisions to his agent, which reported them to him afterwards. From
+30 November, Aniket's agent launched and monitored his remaining runs through the Colab command-line interface. The two
 agents exchanged coordination messages but no code, and the Verifier's agent checked every confirmatory number
 in this paper against the Verifier's files. \textbf{Our own work:} the research questions, the hypotheses and
-thresholds, and the experimental design. Every decision in the decision log was made by the authors, many on
-an agent's recommendation. The interpretation and conclusions were drafted by the Builder's agent from the
+thresholds, and the experimental design. Every decision in the pre-registration and decision log was made by the authors,
+many on an agent's recommendation. The interpretation and conclusions were drafted by the Builder's agent from the
 results. The authors are responsible for the accuracy of everything in this paper, including AI-assisted
 content.
 
